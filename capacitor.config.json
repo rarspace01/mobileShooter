@@ -1,0 +1,7 @@
+{
+  "appId": "com.hordelanes.game",
+  "appName": "Horde Lanes",
+  "webDir": "dist",
+  "android": { "backgroundColor": "#e9dcc4" },
+  "ios": { "backgroundColor": "#e9dcc4", "contentInset": "never" }
+}
