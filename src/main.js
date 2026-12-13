@@ -1,0 +1,930 @@
+import * as THREE from 'three';
+import './style.css';
+import {
+  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, makeBoss,
+  makeLabel, roundRect, outlinedText, hazardStripes,
+} from './models.js';
+import { buildLevel, LANES, mulberry32 } from './level.js';
+import { Sfx } from './audio.js';
+
+// ---------------- constants ----------------
+const ROAD_HALF = 6;
+const SQUAD_SPEED = 5.5;
+const DPS_PER_SOLDIER = 3;
+const BULLET_SPEED = 42;
+const BULLET_RANGE = 30;
+const MAX_VISIBLE_SOLDIERS = 220;
+const MAX_ENEMIES = 2500;
+const MAX_BULLETS = 500;
+const MAX_PARTICLES = 900;
+const HP_PER_SOLDIER = 5; // walking into a barrier costs ceil(hp / this) troopers
+const ENEMY_SPEED = 3;
+
+// ---------------- renderer / scene ----------------
+const app = document.getElementById('app');
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setSize(window.innerWidth, window.innerHeight);
+app.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const SKY = 0xe9dcc4;
+scene.background = new THREE.Color(SKY);
+scene.fog = new THREE.Fog(SKY, 45, 120);
+
+const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 220);
+const CAM_DIR = new THREE.Vector3(0, 0.66, 0.75).normalize();
+let camDist = 24;
+
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb59f7f, 1.6));
+const sun = new THREE.DirectionalLight(0xfff2dd, 1.8);
+sun.position.set(-6, 14, 8);
+scene.add(sun);
+
+const litMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  // keep ~15 units of road width visible regardless of screen shape
+  const hTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
+  camDist = THREE.MathUtils.clamp(7.6 / hTan, 18, 40);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+resize();
+
+// ---------------- static world (ground, road, ruins) ----------------
+const world = new THREE.Group();
+scene.add(world);
+{
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 1400), new THREE.MeshLambertMaterial({ color: 0xd8c7a3 }));
+  ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.05, -600);
+  world.add(ground);
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, 1400), new THREE.MeshLambertMaterial({ color: 0xc4c5ca }));
+  road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -600);
+  world.add(road);
+  for (const s of [-1, 1]) {
+    const curb = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.6, 1400), new THREE.MeshLambertMaterial({ color: 0x6d7079 }));
+    curb.position.set(s * (ROAD_HALF + 0.25), 0.3, -600);
+    world.add(curb);
+  }
+  // ruins
+  const rnd = mulberry32(42);
+  const N = 380;
+  const ruin = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
+  for (let i = 0; i < N; i++) {
+    const side = rnd() < 0.5 ? -1 : 1;
+    const x = side * (8 + rnd() * 26);
+    const z = 30 - rnd() * 1100;
+    const w = 0.6 + rnd() * 3.5, h = 0.4 + rnd() * (rnd() < 0.2 ? 6 : 2.5), d = 0.3 + rnd() * 2.5;
+    e.set((rnd() - 0.5) * 0.3, rnd() * Math.PI, (rnd() - 0.5) * 0.3);
+    q.setFromEuler(e);
+    m.compose(new THREE.Vector3(x, h / 2 - 0.2, z), q, new THREE.Vector3(w, h, d));
+    ruin.setMatrixAt(i, m);
+    const g = 0.55 + rnd() * 0.25;
+    ruin.setColorAt(i, c.setRGB(g, g, g * 1.04));
+  }
+  world.add(ruin);
+}
+
+// ---------------- instanced actors ----------------
+function makeInstanced(geo, max, mat = litMat) {
+  const mesh = new THREE.InstancedMesh(geo, mat, max);
+  mesh.frustumCulled = false;
+  mesh.count = 0;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  const col = new THREE.Color(1, 1, 1);
+  for (let i = 0; i < max; i++) mesh.setColorAt(i, col);
+  mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+  scene.add(mesh);
+  return mesh;
+}
+const soldierMesh = makeInstanced(makeSoldierGeometry(), MAX_VISIBLE_SOLDIERS);
+const enemyMesh = makeInstanced(makeEnemyGeometry(), MAX_ENEMIES);
+const bulletMesh = makeInstanced(makeBulletGeometry(), MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
+const particleMesh = makeInstanced(new THREE.BoxGeometry(0.16, 0.16, 0.16), MAX_PARTICLES, new THREE.MeshBasicMaterial());
+
+function setInst(mesh, i, x, y, z, s, rotY = 0, sy = s) {
+  const a = mesh.instanceMatrix.array, o = i * 16;
+  const c = Math.cos(rotY) * s, sn = Math.sin(rotY) * s;
+  a[o] = c; a[o + 1] = 0; a[o + 2] = -sn; a[o + 3] = 0;
+  a[o + 4] = 0; a[o + 5] = sy; a[o + 6] = 0; a[o + 7] = 0;
+  a[o + 8] = sn; a[o + 9] = 0; a[o + 10] = c; a[o + 11] = 0;
+  a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1;
+}
+function setCol(mesh, i, r, g, b) {
+  const a = mesh.instanceColor.array, o = i * 3;
+  a[o] = r; a[o + 1] = g; a[o + 2] = b;
+}
+
+// squad shadow blob
+const squadShadow = new THREE.Mesh(
+  new THREE.CircleGeometry(1, 24),
+  new THREE.MeshBasicMaterial({ color: 0x1a2340, transparent: true, opacity: 0.12, depthWrite: false })
+);
+squadShadow.rotation.x = -Math.PI / 2;
+squadShadow.position.y = 0.02;
+scene.add(squadShadow);
+
+// ---------------- HUD ----------------
+const $ = (id) => document.getElementById(id);
+const hud = {
+  level: $('level'), progress: $('progress-fill'), count: $('count'), banner: $('banner'),
+  bossBar: $('boss-bar'), bossFill: $('boss-fill'), bossHp: $('boss-hp'),
+  start: $('screen-start'), win: $('screen-win'), lose: $('screen-lose'),
+  floats: $('floats'), mute: $('mute'), winText: $('win-text'), loseText: $('lose-text'),
+  startLevel: $('start-level'),
+};
+const sfx = new Sfx();
+hud.mute.textContent = sfx.muted ? '🔇' : '🔊';
+
+function banner(text) {
+  hud.banner.textContent = text;
+  hud.banner.classList.remove('show');
+  void hud.banner.offsetWidth;
+  hud.banner.classList.add('show');
+}
+
+const _v = new THREE.Vector3();
+function toScreen(x, y, z) {
+  _v.set(x, y, z).project(camera);
+  return [(_v.x * 0.5 + 0.5) * window.innerWidth, (-_v.y * 0.5 + 0.5) * window.innerHeight, _v.z < 1];
+}
+
+const floats = [];
+function floatText(text, x, y, z, cls) {
+  const el = document.createElement('div');
+  el.className = 'float ' + (cls || '');
+  el.textContent = text;
+  hud.floats.appendChild(el);
+  floats.push({ el, x, y, z, t: 0 });
+}
+function updateFloats(dt) {
+  for (let i = floats.length - 1; i >= 0; i--) {
+    const f = floats[i];
+    f.t += dt;
+    const [sx, sy] = toScreen(f.x, f.y + f.t * 2, f.z);
+    f.el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -50%) scale(${1 + Math.min(f.t * 4, 0.3)})`;
+    f.el.style.opacity = String(Math.max(0, 1 - f.t / 1.1));
+    if (f.t > 1.1) { f.el.remove(); floats.splice(i, 1); }
+  }
+}
+
+// ---------------- labels for gates / barriers / pickups ----------------
+const disposables = [];
+const levelGroup = new THREE.Group();
+scene.add(levelGroup);
+
+function gateLabel(g) {
+  const positive = g.op === '+' || g.op === 'x';
+  const label = makeLabel(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = positive ? 'rgba(60,140,255,0.55)' : 'rgba(255,60,60,0.55)';
+    roundRect(ctx, 4, 4, w - 8, h - 8, 18); ctx.fill();
+    ctx.lineWidth = 6; ctx.strokeStyle = positive ? '#bfe0ff' : '#ffc4c4'; ctx.stroke();
+    outlinedText(ctx, `${g.op}${g.v}`, w / 2, h / 2 + 4, 78, '#fff', positive ? '#123a86' : '#7a1212');
+  });
+  label.draw();
+  disposables.push(label.tex);
+  return label;
+}
+
+const pickupColors = {
+  blue: { bg: '#2f7bf0', edge: '#1a4fb0', stroke: '#0f2f73' },
+  yellow: { bg: '#ffd21f', edge: '#d9a400', stroke: '#6b4a00' },
+  green: { bg: '#36c45a', edge: '#1f8a3c', stroke: '#0e4a1e' },
+};
+function pickupLabel(p) {
+  const pal = pickupColors[p.color];
+  const label = makeLabel(256, 160, (ctx, w, h) => {
+    ctx.fillStyle = pal.edge; roundRect(ctx, 6, 14, w - 12, h - 20, 16); ctx.fill();
+    ctx.fillStyle = pal.bg; roundRect(ctx, 6, 6, w - 12, h - 24, 16); ctx.fill();
+    outlinedText(ctx, `${p.op}${p.v}`, w / 2, h / 2 - 4, 84, '#fff', pal.stroke);
+  });
+  label.draw();
+  disposables.push(label.tex);
+  return label;
+}
+
+function barrierLabel() {
+  const label = makeLabel(512, 200, (ctx, w, h, hp) => {
+    ctx.fillStyle = '#4a4d55'; ctx.fillRect(0, 0, w, h);
+    hazardStripes(ctx, 0, 0, w, 34);
+    hazardStripes(ctx, 0, h - 34, w, 34);
+    ctx.fillStyle = '#5c6069'; ctx.fillRect(0, 34, w, h - 68);
+    for (const bx of [22, w - 22]) { ctx.fillStyle = '#2b2d33'; ctx.fillRect(bx - 10, 34, 20, h - 68); }
+    outlinedText(ctx, String(Math.max(0, Math.ceil(hp))), w / 2, h / 2 + 4, 96, '#fff', '#1a1a1a');
+  });
+  disposables.push(label.tex);
+  return label;
+}
+
+// ---------------- game state ----------------
+let G = null;
+let state = 'menu'; // menu | play | won | lost
+let level = parseInt(localStorage.getItem('level') || '1', 10) || 1;
+
+function clearLevel() {
+  for (const c of [...levelGroup.children]) {
+    levelGroup.remove(c);
+    c.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+  }
+  disposables.forEach((t) => t.dispose());
+  disposables.length = 0;
+  floats.forEach((f) => f.el.remove());
+  floats.length = 0;
+}
+
+const metalMat = new THREE.MeshLambertMaterial({ color: 0x5a5e66 });
+const postMat = new THREE.MeshLambertMaterial({ color: 0x8a8f99 });
+const wallMat = new THREE.MeshLambertMaterial({ color: 0x9a9ca3 });
+
+function newGame(L) {
+  clearLevel();
+  const d = buildLevel(L);
+  G = {
+    L, d,
+    count: d.start,
+    squad: { x: 0, z: 0, tx: 0, rx: 0.5, rz: 0.5, laneIdx: -1 },
+    soldiers: [],
+    enemies: [],
+    bullets: [],
+    particles: [],
+    gates: [], barriers: [], pickups: [], lanes: d.lanes,
+    boss: null,
+    fireAcc: 0,
+    shake: 0,
+    endTimer: 0,
+    bannerFlags: {},
+    lengthZ: -d.boss.arenaStop,
+  };
+
+  // gates
+  for (const gd of d.gates) {
+    const grp = new THREE.Group();
+    grp.position.z = gd.z;
+    const sides = [];
+    for (const [side, g] of [[-1, gd.left], [1, gd.right]]) {
+      const label = gateLabel(g);
+      const panel = new THREE.Mesh(
+        new THREE.PlaneGeometry(5.7, 2.6),
+        new THREE.MeshBasicMaterial({ map: label.tex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
+      );
+      panel.position.set(side * 3, 1.6, 0);
+      grp.add(panel);
+      sides.push({ g, panel });
+    }
+    for (const px of [-5.95, 0, 5.95]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3, 0.22), postMat);
+      post.position.set(px, 1.5, 0);
+      grp.add(post);
+    }
+    levelGroup.add(grp);
+    G.gates.push({ z: gd.z, sides, grp, used: false });
+  }
+
+  // hordes
+  for (const h of d.hordes) {
+    const rnd = mulberry32(Math.floor(-h.z * 13) + L);
+    for (let r = 0; r < h.rows; r++) {
+      for (let c = 0; c < h.cols; c++) {
+        if (G.enemies.length >= MAX_ENEMIES) break;
+        const tough = rnd() < h.tough;
+        const t = h.cols === 1 ? 0.5 : c / (h.cols - 1);
+        G.enemies.push({
+          x: h.x0 + (h.x1 - h.x0) * t + (rnd() - 0.5) * 0.25 + (r % 2 ? 0.15 : -0.15),
+          z: h.z - r * h.spacing + (rnd() - 0.5) * 0.2,
+          hp: tough ? 4 : 1,
+          tough,
+          s: tough ? 1.45 : 1,
+          xmin: h.x0 - 0.3, xmax: h.x1 + 0.3,
+          zMax: h.lane ? h.lane.zMax - r * 0.42 : Infinity,
+          lane: !!h.lane,
+          ph: rnd() * 6.28,
+          active: false,
+          flash: 0,
+        });
+      }
+    }
+  }
+
+  // lane dividers
+  for (const ln of d.lanes) {
+    for (const x of [-2, 2]) {
+      const len = ln.z0 - ln.z1;
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, len), wallMat);
+      wall.position.set(x, 0.55, (ln.z0 + ln.z1) / 2);
+      levelGroup.add(wall);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.12, len), metalMat);
+      cap.position.set(x, 1.15, (ln.z0 + ln.z1) / 2);
+      levelGroup.add(cap);
+    }
+  }
+
+  // barriers
+  for (const b of d.barriers) {
+    const label = barrierLabel();
+    label.draw(b.hp);
+    const w = b.x1 - b.x0 - 0.2;
+    const mats = [metalMat, metalMat, metalMat, metalMat,
+      new THREE.MeshLambertMaterial({ map: label.tex }), metalMat];
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 1.6, 0.6), mats);
+    mesh.position.set((b.x0 + b.x1) / 2, 0.8, b.z);
+    levelGroup.add(mesh);
+    G.barriers.push({ ...b, maxHp: b.hp, mesh, label, dirty: false, alive: true, shakeT: 0 });
+  }
+
+  // pickups (sign boards)
+  const labelCache = new Map();
+  for (const p of d.pickups) {
+    const key = p.color + p.op + p.v;
+    if (!labelCache.has(key)) labelCache.set(key, pickupLabel(p));
+    const label = labelCache.get(key);
+    const big = p.color !== 'blue';
+    const grp = new THREE.Group();
+    const sign = new THREE.Mesh(
+      new THREE.PlaneGeometry(big ? 2.4 : 1.9, big ? 1.5 : 1.2),
+      new THREE.MeshLambertMaterial({ map: label.tex, transparent: true, side: THREE.DoubleSide })
+    );
+    sign.position.y = big ? 1.25 : 1.0;
+    sign.rotation.x = -0.25;
+    grp.add(sign);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat);
+    post.position.y = 0.3;
+    grp.add(post);
+    grp.position.set(p.x, 0, p.z);
+    levelGroup.add(grp);
+    G.pickups.push({ ...p, grp, taken: false, t: 0 });
+  }
+
+  // boss
+  const boss = makeBoss();
+  boss.position.set(0, 0, d.boss.z);
+  boss.rotation.y = 0;
+  boss.scale.setScalar(1.15);
+  levelGroup.add(boss);
+  G.boss = { obj: boss, hp: d.boss.hp, maxHp: d.boss.hp, z: d.boss.z, x: 0, active: false, dead: false, attackT: 0, flash: 0, walk: 0, deathT: 0 };
+
+  hud.level.textContent = `LEVEL ${L}`;
+  hud.bossBar.classList.add('hidden');
+  rebuildFormation();
+  for (const s of G.soldiers) { s.x = G.squad.x + s.ox; s.z = G.squad.z + s.oz; }
+}
+
+// ---------------- squad formation ----------------
+function laneBounds() {
+  const sq = G.squad;
+  if (sq.laneIdx >= 0) return LANES[sq.laneIdx];
+  return [-ROAD_HALF, ROAD_HALF];
+}
+
+function rebuildFormation() {
+  const V = Math.min(G.count, MAX_VISIBLE_SOLDIERS);
+  const [a, b] = laneBounds();
+  const maxHalf = (b - a) / 2 - 0.3;
+  const R = 0.27 * Math.sqrt(Math.max(V, 1)) + 0.15;
+  const sx = R > maxHalf ? maxHalf / R : 1;
+  const sz = 1 / sx;
+  const list = G.soldiers;
+  while (list.length < V) list.push({ x: G.squad.x, z: G.squad.z + 1, ox: 0, oz: 0, ph: Math.random() * 6.28 });
+  list.length = V;
+  for (let i = 0; i < V; i++) {
+    const r = 0.27 * Math.sqrt(i + 0.5);
+    const th = i * 2.39996;
+    list[i].ox = Math.cos(th) * r * sx;
+    list[i].oz = Math.sin(th) * r * sz * 0.85;
+  }
+  G.squad.rx = R * sx + 0.2;
+  G.squad.rz = R * sz * 0.85 + 0.25;
+}
+
+function setCount(n, x, z) {
+  const before = G.count;
+  n = Math.max(0, Math.round(n));
+  G.count = n;
+  if (n !== before && x !== undefined) {
+    const diff = n - before;
+    floatText(diff > 0 ? `+${diff}` : `${diff}`, x, 2, z, diff > 0 ? 'good' : 'bad');
+    diff > 0 ? sfx.gain() : sfx.loss();
+  }
+  rebuildFormation();
+  if (n <= 0) lose();
+}
+
+function applyOp(op, v) {
+  const c = G.count;
+  switch (op) {
+    case '+': return c + v;
+    case '-': return c - v;
+    case 'x': return c * v;
+    case '÷': return Math.ceil(c / v);
+  }
+  return c;
+}
+
+function killSoldiers(n, x, z) {
+  n = Math.min(n, G.count);
+  for (let i = 0; i < Math.min(n, 12); i++) {
+    const s = G.soldiers[G.soldiers.length - 1 - i] || G.squad;
+    burst(s.x ?? x, 0.5, s.z ?? z, 4, 0.25, 0.45, 1.0);
+  }
+  G.count -= n;
+  rebuildFormation();
+  if (G.count <= 0) lose();
+}
+
+// ---------------- particles ----------------
+function burst(x, y, z, n, r, g, b, speed = 4) {
+  for (let i = 0; i < n; i++) {
+    if (G.particles.length >= MAX_PARTICLES) G.particles.shift();
+    G.particles.push({
+      x, y, z,
+      vx: (Math.random() - 0.5) * speed, vy: Math.random() * speed + 1.5, vz: (Math.random() - 0.5) * speed,
+      life: 0.5 + Math.random() * 0.4, t: 0, r, g, b, s: 0.6 + Math.random() * 0.8,
+    });
+  }
+}
+
+// ---------------- input ----------------
+let dragging = false, lastX = 0;
+const canvas = renderer.domElement;
+canvas.addEventListener('pointerdown', (e) => { dragging = true; lastX = e.clientX; sfx.unlock(); });
+window.addEventListener('pointermove', (e) => {
+  if (!dragging || !G) return;
+  const dx = e.clientX - lastX;
+  lastX = e.clientX;
+  G.squad.tx += (dx / window.innerWidth) * ROAD_HALF * 2.6;
+});
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointercancel', () => { dragging = false; });
+window.addEventListener('keydown', (e) => {
+  if (!G) return;
+  if (e.key === 'ArrowLeft' || e.key === 'a') G.squad.tx -= 1.5;
+  if (e.key === 'ArrowRight' || e.key === 'd') G.squad.tx += 1.5;
+});
+
+// ---------------- update ----------------
+const grid = new Map();
+function cellKey(z) { return Math.floor(z); }
+
+function update(dt) {
+  const sq = G.squad;
+  const time = performance.now() / 1000;
+
+  // --- squad movement ---
+  const bossBlocked = sq.z <= G.d.boss.arenaStop;
+  const speed = state === 'play' && !bossBlocked ? SQUAD_SPEED : 0;
+  const prevZ = sq.z;
+  sq.z -= speed * dt;
+  if (sq.z < G.d.boss.arenaStop) sq.z = G.d.boss.arenaStop;
+
+  // lane entry / exit
+  for (const ln of G.lanes) {
+    if (prevZ > ln.z0 && sq.z <= ln.z0) {
+      sq.laneIdx = sq.x < -2 ? 0 : sq.x > 2 ? 2 : 1;
+      rebuildFormation();
+    }
+    if (prevZ > ln.z1 && sq.z <= ln.z1) {
+      sq.laneIdx = -1;
+      rebuildFormation();
+    }
+  }
+  const [la, lb] = laneBounds();
+  sq.tx = THREE.MathUtils.clamp(sq.tx, la + sq.rx, lb - sq.rx);
+  if (sq.rx * 2 > lb - la) sq.tx = (la + lb) / 2;
+  sq.x += (sq.tx - sq.x) * Math.min(1, dt * 12);
+
+  // banners
+  const bf = G.bannerFlags;
+  for (const ln of G.lanes) {
+    const k = 'lane' + ln.z0;
+    if (!bf[k] && sq.z - ln.z0 < 26) { bf[k] = 1; banner('CHOOSE YOUR LANE'); }
+  }
+
+  // --- soldiers ---
+  const follow = Math.min(1, dt * 9);
+  for (let i = 0; i < G.soldiers.length; i++) {
+    const s = G.soldiers[i];
+    s.x += (sq.x + s.ox - s.x) * follow;
+    s.z += (sq.z + s.oz - s.z) * follow;
+    const bob = speed > 0 ? Math.abs(Math.sin(time * 12 + s.ph)) * 0.08 : 0;
+    setInst(soldierMesh, i, s.x, bob, s.z, 1);
+  }
+  soldierMesh.count = G.soldiers.length;
+  soldierMesh.instanceMatrix.needsUpdate = true;
+  squadShadow.position.set(sq.x, 0.02, sq.z);
+  squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
+
+  // --- gates ---
+  for (const g of G.gates) {
+    if (g.used) {
+      g.grp.scale.y = Math.max(0.001, g.grp.scale.y - dt * 4);
+      continue;
+    }
+    if (sq.z - sq.rz * 0.3 <= g.z) {
+      g.used = true;
+      const side = sq.x < 0 ? g.sides[0] : g.sides[1];
+      setCount(applyOp(side.g.op, side.g.v), sq.x, sq.z - 1);
+      side.panel.material.opacity = 0.2;
+    }
+  }
+
+  // --- pickups ---
+  for (const p of G.pickups) {
+    if (p.taken) {
+      p.t += dt;
+      p.grp.position.y = p.t * 6;
+      p.grp.scale.setScalar(Math.max(0.01, 1 - p.t * 2.5));
+      if (p.t > 0.4) p.grp.visible = false;
+      continue;
+    }
+    if (sq.z - sq.rz * 0.5 <= p.z && Math.abs(sq.x - p.x) < 2.2) {
+      p.taken = true;
+      setCount(applyOp(p.op, p.v), p.x, p.z);
+    } else if (sq.z < p.z - 3) {
+      p.taken = true; p.t = 0.4; p.grp.visible = false; // passed by
+    }
+  }
+
+  // --- barriers (contact) ---
+  for (const b of G.barriers) {
+    if (!b.alive) continue;
+    if (sq.z - sq.rz * 0.5 <= b.z + 0.3 && prevZ - sq.rz * 0.5 > b.z + 0.3 && sq.x > b.x0 && sq.x < b.x1) {
+      const cost = Math.ceil(b.hp / HP_PER_SOLDIER);
+      breakBarrier(b);
+      floatText(`-${Math.min(cost, G.count)}`, sq.x, 2, sq.z - 1, 'bad');
+      sfx.loss();
+      killSoldiers(cost, sq.x, sq.z);
+    }
+  }
+
+  // --- enemies ---
+  grid.clear();
+  const bossNear = G.boss && !G.boss.dead;
+  let liveNear = 0;
+  for (let i = G.enemies.length - 1; i >= 0; i--) {
+    const e = G.enemies[i];
+    const dz = sq.z - e.z;
+    if (!e.active && dz < 32) {
+      e.active = true;
+      if (!e.lane && !bf['horde' + Math.round(e.z / 50)]) { bf['horde' + Math.round(e.z / 50)] = 1; banner('BREAK THE HORDE!'); }
+    }
+    if (e.active) {
+      liveNear++;
+      e.z = Math.min(e.z + ENEMY_SPEED * dt, e.zMax);
+      if (Math.abs(dz) < 16) {
+        const dir = Math.sign(sq.x - e.x);
+        e.x += dir * Math.min(Math.abs(sq.x - e.x), 1.4 * dt);
+      }
+      e.x = THREE.MathUtils.clamp(e.x, e.xmin, e.xmax);
+      // contact with squad
+      const ex = (e.x - sq.x) / (sq.rx + 0.2), ez = (e.z - sq.z) / (sq.rz + 0.2);
+      if (ex * ex + ez * ez < 1 && (sq.laneIdx < 0 || !e.lane || sq.laneIdx === 1)) {
+        burst(e.x, 0.5, e.z, 5, 0.9, 0.15, 0.1);
+        G.enemies[i] = G.enemies[G.enemies.length - 1];
+        G.enemies.pop();
+        killSoldiers(e.tough ? 3 : 1, e.x, e.z);
+        sfx.hit();
+        if (state !== 'play') return;
+        continue;
+      }
+      if (e.z > sq.z + 6) { // slipped past
+        G.enemies[i] = G.enemies[G.enemies.length - 1];
+        G.enemies.pop();
+        continue;
+      }
+    }
+    if (e.z > sq.z - BULLET_RANGE - 3) {
+      const k = cellKey(e.z);
+      let arr = grid.get(k);
+      if (!arr) { arr = []; grid.set(k, arr); }
+      arr.push(e);
+    }
+  }
+
+  // --- boss ---
+  const boss = G.boss;
+  if (boss && !boss.dead) {
+    const dz = sq.z - boss.z;
+    if (!boss.active && dz < 40) {
+      boss.active = true;
+      banner('BOSS FIGHT!');
+      hud.bossBar.classList.remove('hidden');
+    }
+    if (boss.active) {
+      const reach = sq.rz + 1.6;
+      const u = boss.obj.userData;
+      if (boss.z < sq.z - reach) {
+        boss.z += 2.2 * dt;
+        boss.walk += dt * 5;
+        boss.x += (sq.x - boss.x) * Math.min(1, dt * 0.8);
+        u.legL.rotation.x = Math.sin(boss.walk) * 0.5;
+        u.legR.rotation.x = -Math.sin(boss.walk) * 0.5;
+        u.armL.rotation.x = -Math.sin(boss.walk) * 0.4;
+        u.armR.rotation.x = Math.sin(boss.walk) * 0.4;
+        u.body.position.y = Math.abs(Math.sin(boss.walk)) * 0.12;
+      } else {
+        // smash attack
+        const prevT = boss.attackT;
+        boss.attackT += dt;
+        const ph = (boss.attackT % 0.9) / 0.9;
+        u.armL.rotation.x = u.armR.rotation.x = -2.6 + Math.sin(ph * Math.PI) * -0.4 + (ph > 0.6 ? (ph - 0.6) * 8 : 0);
+        u.legL.rotation.x = u.legR.rotation.x = 0;
+        if (Math.floor((prevT - 0.6) / 0.9) !== Math.floor((boss.attackT - 0.6) / 0.9)) {
+          G.shake = 0.35;
+          sfx.boom();
+          burst(boss.x, 0.3, boss.z + 1.8, 16, 0.85, 0.75, 0.55, 6);
+          killSoldiers(3 + G.L, sq.x, sq.z);
+          if (state !== 'play') return;
+        }
+      }
+      boss.obj.position.set(boss.x, 0, boss.z);
+      const pct = Math.max(0, boss.hp / boss.maxHp);
+      hud.bossFill.style.width = `${pct * 100}%`;
+      hud.bossHp.textContent = String(Math.ceil(Math.max(0, boss.hp)));
+      const [bx, by] = toScreen(boss.x, 5.6, boss.z);
+      hud.bossBar.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -50%)`;
+    }
+    if (boss.flash > 0) {
+      boss.flash -= dt;
+      const f = boss.flash > 0 ? 0.22 : 0; boss.obj.userData.mat.emissive.setRGB(f, f, f);
+    }
+  } else if (boss && boss.dead) {
+    boss.deathT += dt;
+    boss.obj.rotation.x = -Math.min(Math.PI / 2, boss.deathT * 3);
+    boss.obj.position.y = -Math.max(0, boss.deathT - 0.6) * 2;
+  }
+
+  // --- shooting ---
+  if (state === 'play' && G.count > 0) {
+    G.fireAcc += dt;
+    const step = 0.075;
+    while (G.fireAcc >= step) {
+      G.fireAcc -= step;
+      const shooters = Math.min(G.soldiers.length, 14);
+      const dmg = (G.count * DPS_PER_SOLDIER * step) / Math.max(1, shooters);
+      for (let k = 0; k < shooters; k++) {
+        if (G.bullets.length >= MAX_BULLETS) break;
+        const s = G.soldiers[(Math.random() * G.soldiers.length) | 0];
+        G.bullets.push({ x: s.x + 0.14, z: s.z - 0.45 - Math.random() * 0.3, d: dmg, life: BULLET_RANGE / BULLET_SPEED });
+      }
+      sfx.shot();
+    }
+  }
+
+  // --- bullets ---
+  let bi = 0;
+  for (let i = G.bullets.length - 1; i >= 0; i--) {
+    const b = G.bullets[i];
+    const z0 = b.z;
+    b.z -= BULLET_SPEED * dt;
+    b.life -= dt;
+    let dead = b.life <= 0;
+    // enemies
+    if (!dead) {
+      for (let k = cellKey(b.z) - 1; k <= cellKey(z0) + 1 && !dead; k++) {
+        const arr = grid.get(k);
+        if (!arr) continue;
+        for (let j = 0; j < arr.length; j++) {
+          const e = arr[j];
+          if (e.hp <= 0) continue;
+          const hw = 0.3 * e.s;
+          if (Math.abs(e.x - b.x) < hw && e.z < z0 + 0.3 && e.z > b.z - 0.3) {
+            const take = Math.min(e.hp, b.d);
+            e.hp -= take; b.d -= take;
+            e.flash = 0.08;
+            if (e.hp <= 0.001) {
+              e.hp = 0;
+              burst(e.x, 0.5, e.z, 4, 0.9, 0.15, 0.1);
+            }
+            if (b.d <= 0.001) { dead = true; break; }
+          }
+        }
+      }
+    }
+    // barriers
+    if (!dead) {
+      for (const br of G.barriers) {
+        if (!br.alive) continue;
+        if (b.x > br.x0 && b.x < br.x1 && br.z < z0 && br.z > b.z - 0.3) {
+          br.hp -= b.d; br.dirty = true; br.shakeT = 0.1;
+          dead = true;
+          if (Math.random() < 0.3) burst(b.x, 1, br.z + 0.4, 1, 1, 0.85, 0.3, 2);
+          if (br.hp <= 0) { breakBarrier(br); sfx.boom(); }
+          break;
+        }
+      }
+    }
+    // boss
+    if (!dead && boss && boss.active && !boss.dead) {
+      if (Math.abs(b.x - boss.x) < 1.5 && boss.z < z0 + 0.5 && boss.z > b.z - 0.8) {
+        boss.hp -= b.d;
+        boss.flash = 0.06;
+        dead = true;
+        if (Math.random() < 0.25) burst(b.x, 1 + Math.random() * 2.5, boss.z + 0.8, 1, 1, 0.8, 0.3, 2);
+        if (boss.hp <= 0) killBoss();
+      }
+    }
+    if (dead) { G.bullets[i] = G.bullets[G.bullets.length - 1]; G.bullets.pop(); continue; }
+    setInst(bulletMesh, bi++, b.x, 0.47, b.z, 1);
+  }
+  bulletMesh.count = bi;
+  bulletMesh.instanceMatrix.needsUpdate = true;
+
+  // remove shot enemies & draw
+  let ei = 0;
+  for (let i = G.enemies.length - 1; i >= 0; i--) {
+    const e = G.enemies[i];
+    if (e.hp <= 0) { G.enemies[i] = G.enemies[G.enemies.length - 1]; G.enemies.pop(); continue; }
+  }
+  for (let i = 0; i < G.enemies.length; i++) {
+    const e = G.enemies[i];
+    if (e.z < sq.z - 130) continue;
+    const bob = e.active ? Math.abs(Math.sin(time * 10 + e.ph)) * 0.07 : 0;
+    setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
+    if (e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
+    else if (e.tough) setCol(enemyMesh, ei, 0.55, 0.5, 0.9);
+    else setCol(enemyMesh, ei, 1, 1, 1);
+    ei++;
+  }
+  enemyMesh.count = ei;
+  enemyMesh.instanceMatrix.needsUpdate = true;
+  enemyMesh.instanceColor.needsUpdate = true;
+
+  // barrier labels (throttled) + shake
+  for (const br of G.barriers) {
+    if (!br.alive) continue;
+    if (br.dirty) { br.label.draw(br.hp); br.dirty = false; }
+    if (br.shakeT > 0) { br.shakeT -= dt; br.mesh.position.x = (br.x0 + br.x1) / 2 + (Math.random() - 0.5) * 0.08; }
+  }
+
+  // --- particles ---
+  let pi = 0;
+  for (let i = G.particles.length - 1; i >= 0; i--) {
+    const p = G.particles[i];
+    p.t += dt;
+    if (p.t >= p.life) { G.particles[i] = G.particles[G.particles.length - 1]; G.particles.pop(); continue; }
+    p.vy -= 14 * dt;
+    p.x += p.vx * dt; p.y = Math.max(0.05, p.y + p.vy * dt); p.z += p.vz * dt;
+    const s = p.s * (1 - p.t / p.life);
+    setInst(particleMesh, pi, p.x, p.y, p.z, s, p.t * 5);
+    setCol(particleMesh, pi, p.r, p.g, p.b);
+    pi++;
+  }
+  particleMesh.count = pi;
+  particleMesh.instanceMatrix.needsUpdate = true;
+  particleMesh.instanceColor.needsUpdate = true;
+
+  // --- end of level ---
+  if (state === 'won') {
+    G.endTimer += dt;
+  }
+
+  // --- HUD ---
+  hud.progress.style.width = `${Math.min(100, (-sq.z / G.lengthZ) * 100)}%`;
+  hud.count.textContent = String(G.count);
+  const [cx, cy] = toScreen(sq.x, 1.6, sq.z - sq.rz);
+  hud.count.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -100%)`;
+}
+
+function breakBarrier(b) {
+  b.alive = false;
+  b.hp = 0;
+  b.mesh.visible = false;
+  const cx = (b.x0 + b.x1) / 2;
+  for (let i = 0; i < 4; i++) burst(cx + (i - 1.5), 0.8, b.z, 6, 0.4, 0.42, 0.46, 7);
+  burst(cx, 0.8, b.z, 10, 0.96, 0.77, 0.1, 6);
+  G.shake = Math.max(G.shake, 0.2);
+}
+
+function killBoss() {
+  const boss = G.boss;
+  boss.dead = true;
+  boss.hp = 0;
+  hud.bossBar.classList.add('hidden');
+  G.shake = 0.6;
+  sfx.boom();
+  for (let i = 0; i < 6; i++) burst(boss.x + (Math.random() - 0.5) * 2, 1 + Math.random() * 3, boss.z, 14, 1, 0.55 + Math.random() * 0.3, 0.1, 9);
+  win();
+}
+
+// ---------------- game flow ----------------
+function show(el) { el.classList.remove('hidden'); }
+function hide(el) { el.classList.add('hidden'); }
+
+function startGame() {
+  sfx.unlock();
+  hud.count.classList.remove('hidden');
+  hide(hud.start); hide(hud.win); hide(hud.lose);
+  newGame(level);
+  state = 'play';
+  banner(`LEVEL ${level}`);
+}
+
+function win() {
+  if (state !== 'play') return;
+  state = 'won';
+  sfx.win();
+  const survivors = G.count;
+  level++;
+  localStorage.setItem('level', String(level));
+  setTimeout(() => {
+    hud.winText.textContent = `${survivors} troopers survived`;
+    show(hud.win);
+  }, 1400);
+}
+
+function lose() {
+  if (state !== 'play') return;
+  state = 'lost';
+  G.count = 0;
+  G.soldiers.length = 0;
+  soldierMesh.count = 0;
+  sfx.lose();
+  const pct = Math.round(Math.min(100, (-G.squad.z / G.lengthZ) * 100));
+  setTimeout(() => {
+    hud.loseText.textContent = `You made it ${pct}% of the way`;
+    show(hud.lose);
+  }, 900);
+}
+
+$('btn-play').addEventListener('click', startGame);
+$('btn-next').addEventListener('click', startGame);
+$('btn-retry').addEventListener('click', startGame);
+hud.mute.addEventListener('click', (e) => {
+  e.stopPropagation();
+  hud.mute.textContent = sfx.toggle() ? '🔇' : '🔊';
+});
+hud.startLevel.textContent = `LEVEL ${level}`;
+
+// ---------------- main loop ----------------
+newGame(level); // show the level behind the menu
+let last = performance.now();
+let paused = false;
+let timeScale = 1;
+document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  if (paused) return;
+  const dt = Math.min(0.05, (now - last) / 1000) * timeScale;
+  last = now;
+  if (G) {
+    if (state === 'menu') {
+      // idle: just animate the scene lightly
+      G.squad.tx = Math.sin(now / 1200) * 1.5;
+      const sq = G.squad;
+      sq.x += (sq.tx - sq.x) * Math.min(1, dt * 3);
+      updateIdle();
+    } else {
+      update(dt);
+    }
+    updateFloats(dt);
+    // camera
+    const sq = G.squad;
+    const tx = sq.x * 0.35, tz = sq.z - 9;
+    camera.position.set(tx + CAM_DIR.x * camDist, CAM_DIR.y * camDist, tz + CAM_DIR.z * camDist);
+    if (G.shake > 0) {
+      G.shake -= dt;
+      camera.position.x += (Math.random() - 0.5) * G.shake * 1.5;
+      camera.position.y += (Math.random() - 0.5) * G.shake * 1.5;
+    }
+    camera.lookAt(tx, 0, tz);
+  }
+  renderer.render(scene, camera);
+}
+
+function updateIdle() {
+  // draw squad + enemies statically for the menu backdrop
+  const sq = G.squad;
+  for (let i = 0; i < G.soldiers.length; i++) {
+    const s = G.soldiers[i];
+    s.x = sq.x + s.ox; s.z = sq.z + s.oz;
+    setInst(soldierMesh, i, s.x, 0, s.z, 1);
+  }
+  soldierMesh.count = G.soldiers.length;
+  soldierMesh.instanceMatrix.needsUpdate = true;
+  squadShadow.position.set(sq.x, 0.02, sq.z);
+  squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
+  let ei = 0;
+  for (const e of G.enemies) {
+    if (e.z < sq.z - 130) continue;
+    setInst(enemyMesh, ei, e.x, 0, e.z, e.s);
+    if (e.tough) setCol(enemyMesh, ei, 0.55, 0.5, 0.9); else setCol(enemyMesh, ei, 1, 1, 1);
+    ei++;
+  }
+  enemyMesh.count = ei;
+  enemyMesh.instanceMatrix.needsUpdate = true;
+  enemyMesh.instanceColor.needsUpdate = true;
+  bulletMesh.count = 0; particleMesh.count = 0;
+  hud.count.textContent = String(G.count);
+  const [cx, cy] = toScreen(sq.x, 1.6, sq.z - sq.rz);
+  hud.count.style.transform = `translate(${cx}px, ${cy}px) translate(-50%, -100%)`;
+}
+
+requestAnimationFrame(frame);
+
+// expose for debugging / automated checks
+window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; } };
