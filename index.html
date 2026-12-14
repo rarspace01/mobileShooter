@@ -25,6 +25,7 @@
       <div id="progress"><div id="progress-fill"></div></div>
       <button id="quality" aria-label="Graphics quality">AUTO</button>
       <button id="mute" aria-label="Toggle sound">🔊</button>
+      <button id="pause" class="hidden" aria-label="Pause">⏸</button>
     </div>
     <div id="weapon" data-tier="0">🔫 RIFLE</div>
     <div id="count" class="hidden">0</div>
@@ -62,6 +63,21 @@
       <div id="lose-text" class="sub"></div>
       <button id="btn-retry" class="btn">RETRY</button>
       <div class="press-hint pc-only">press Enter or Ⓐ</div>
+    </div>
+  </div>
+
+ <div id="screen-pause" class="screen hidden">
+    <div class="panel">
+      <h2>PAUSED</h2>
+      <div id="pause-text" class="sub"></div>
+      <div class="menu">
+        <button id="btn-resume" class="btn">RESUME</button>
+        <button id="btn-restart" class="btn btn2">RESTART LEVEL</button>
+        <button id="btn-sound" class="btn btn2">SOUND: ON</button>
+        <button id="btn-gfx" class="btn btn2">GRAPHICS: AUTO</button>
+        <button id="btn-menu" class="btn btn2">MAIN MENU</button>
+      </div>
+      <div class="press-hint pc-only">↑ ↓ to choose · Enter or Ⓐ · Esc / P or Start to resume</div>
     </div>
   </div>
 
