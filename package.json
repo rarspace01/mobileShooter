@@ -10,7 +10,8 @@
     "android:sync": "npm run build && npx cap sync android",
     "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
     "desktop": "npm run build && electron .",
-    "desktop:win": "npm run build && electron-builder --win --publish never"
+    "desktop:win": "npm run build && electron-builder --win --publish never",
+    "desktop:linux": "npm run build && electron-builder --linux --publish never"
   },
   "devDependencies": {
     "@capacitor/android": "^9.2.0",
@@ -48,9 +49,28 @@
     },
     "portable": {
       "artifactName": "HordeLanes-Portable.${ext}"
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Game",
+      "executableName": "horde-lanes",
+      "maintainer": "Horde Lanes",
+      "synopsis": "Lane shooter: steer your squad, break the horde, beat the boss",
+      "syncDesktopName": true
+    },
+    "appImage": {
+      "artifactName": "HordeLanes-x86_64.${ext}"
+    },
+    "deb": {
+      "artifactName": "HordeLanes_amd64.${ext}"
     }
   },
   "allowScripts": {
     "electron-winstaller": false
-  }
+  },
+  "homepage": "https://github.com/rarspace01/mobileShooter",
+  "desktopName": "horde-lanes.desktop"
 }
