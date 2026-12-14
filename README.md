@@ -15,7 +15,17 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
 - Lane sections: each lane is closed by a barrier with HP. Walking into a barrier that is still standing
   costs `HP / 5` troopers, so shoot it down first. Yellow crates are big rewards behind tough barriers,
   blue `+1` boards are cheap, the middle lane holds a horde with an `x2` at the end.
-- Kill the boss to finish the level. Progress is saved on the device.
+- Some gates have a twist: **SHOOT ▲** gates go up by one for every few hits (a `-N` turns into a `+`),
+  and rotating gates swap their values every couple of seconds.
+- Obstacles unlock over the first levels: **saw blades** sliding across the road, **spike traps** that
+  flash orange before popping up (one lane always stays safe), **turrets** that shoot at the squad until
+  destroyed, and **explosive barrels** in the hordes that blow up nearby enemies (and troopers) when shot.
+- Kill the boss to finish the level. Four bosses, each with its own attack, always marked on the ground first:
+  **The Brute** (ground slam), **Iron Tank** (strafes and shells you, two at a time when damaged),
+  **Warlock Totem** (summons minions, calls lightning) and **Rampage Bull** (marks a lane and charges down it).
+  Below 40% HP every boss attacks faster. Progress is saved on the device.
+- Big squads stack: once there are more troopers than can be drawn, 10 blue become 1 green, 10 green 1 yellow
+  and 10 yellow 1 red. Higher ranks march in front; the count is unchanged.
 
 ## Develop
 Requires Node 24+ (Capacitor CLI requirement).
