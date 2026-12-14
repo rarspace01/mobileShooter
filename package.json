@@ -1,5 +1,5 @@
 {
-  "name": "horde-lanes",
+  "name": "swarm-lanes",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -27,7 +27,7 @@
   "author": "Swarm Lanes",
   "main": "electron/main.cjs",
   "build": {
-    "appId": "com.hordelanes.game",
+    "appId": "com.swarmlanes.game",
     "productName": "Swarm Lanes",
     "directories": {
       "output": "release"
@@ -80,7 +80,7 @@
         }
       ],
       "category": "Game",
-      "executableName": "horde-lanes",
+      "executableName": "swarm-lanes",
       "maintainer": "Swarm Lanes",
       "synopsis": "Lane shooter: steer your squad, break the horde, beat the boss",
       "syncDesktopName": true
@@ -96,5 +96,5 @@
     "electron-winstaller": false
   },
   "homepage": "https://github.com/rarspace01/mobileShooter",
-  "desktopName": "horde-lanes.desktop"
+  "desktopName": "swarm-lanes.desktop"
 }
