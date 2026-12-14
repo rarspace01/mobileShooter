@@ -1,12 +1,14 @@
 import * as THREE from 'three';
 import './style.css';
 import {
-  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, RANKS,
+  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, RANKS, makeSpiderlingGeometry, makeGoldWeight,
+  kenteBand, drawSankofa, drawDwennimmen,
   makeLabel, roundRect, outlinedText, hazardStripes,
 } from './models.js';
 import { buildLevel, LANES, mulberry32, WEAPONS, THEMES } from './level.js';
 import { createHazards } from './hazards.js';
 import { createBoss } from './bosses.js';
+import { createScenery, trotro, stall, goodsStack } from './ghana.js';
 import { Sfx } from './audio.js';
 import { createInput } from './input.js';
 
@@ -80,7 +82,6 @@ scene.add(world);
 const worldRefs = {
   groundMat: new THREE.MeshLambertMaterial({ color: 0xd8c7a3 }),
   roadMat: new THREE.MeshLambertMaterial({ color: 0xc4c5ca }),
-  ruin: null, ruinShade: [],
 };
 {
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 1400), worldRefs.groundMat);
@@ -94,36 +95,15 @@ const worldRefs = {
     curb.position.set(s * (ROAD_HALF + 0.25), 0.3, -600);
     world.add(curb);
   }
-  // ruins
-  const rnd = mulberry32(42);
-  const N = 380;
-  const ruin = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), new THREE.MeshLambertMaterial({ color: 0xffffff }), N);
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), c = new THREE.Color();
-  for (let i = 0; i < N; i++) {
-    const side = rnd() < 0.5 ? -1 : 1;
-    const x = side * (8 + rnd() * 26);
-    const z = 30 - rnd() * 1100;
-    const w = 0.6 + rnd() * 3.5, h = 0.4 + rnd() * (rnd() < 0.2 ? 6 : 2.5), d = 0.3 + rnd() * 2.5;
-    e.set((rnd() - 0.5) * 0.3, rnd() * Math.PI, (rnd() - 0.5) * 0.3);
-    q.setFromEuler(e);
-    m.compose(new THREE.Vector3(x, h / 2 - 0.2, z), q, new THREE.Vector3(w, h, d));
-    ruin.setMatrixAt(i, m);
-    const g = 0.55 + rnd() * 0.25;
-    worldRefs.ruinShade.push(g / 0.6);
-    ruin.setColorAt(i, c.setRGB(g, g, g * 1.04));
-  }
-  world.add(ruin);
-  worldRefs.ruin = ruin;
 }
+const scenery = createScenery(scene);
 
-function applyTheme(t) {
+function applyTheme(t, L) {
   scene.background.setHex(t.sky);
   scene.fog.color.setHex(t.sky);
   worldRefs.groundMat.color.setHex(t.ground);
   worldRefs.roadMat.color.setHex(t.road);
-  const ruin = worldRefs.ruin, c = new THREE.Color();
-  worldRefs.ruinShade.forEach((k, i) => ruin.setColorAt(i, c.setRGB(t.ruin[0] * k, t.ruin[1] * k, t.ruin[2] * k)));
-  ruin.instanceColor.needsUpdate = true;
+  scenery.build(t.name, 45, G.d.boss.z - 70, L * 131 + 7, lowQ ? 0.5 : 1);
   document.documentElement.style.background = '#' + t.sky.toString(16).padStart(6, '0');
 }
 
@@ -153,7 +133,10 @@ function drawSoldiers(bobFn) {
   soldierMeshes.forEach((m, r) => { m.count = rankIdx[r]; m.instanceMatrix.needsUpdate = true; });
 }
 const enemyMesh = makeInstanced(makeEnemyGeometry(), MAX_ENEMIES);
-const bulletMesh = makeInstanced(makeBulletGeometry(), MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
+const spiderMesh = makeInstanced(makeSpiderlingGeometry(), 400);
+const bulletGeos = WEAPONS.map((w) => makeBulletGeometry(w.shape));
+const bulletMesh = makeInstanced(bulletGeos[0], MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
+const KENTE_COLORS = [[1.0, 0.75, 0.05], [0.15, 0.6, 0.25], [0.85, 0.2, 0.15]];
 const particleMesh = makeInstanced(new THREE.BoxGeometry(0.16, 0.16, 0.16), MAX_PARTICLES, new THREE.MeshBasicMaterial());
 
 function setInst(mesh, i, x, y, z, s, rotY = 0, sy = s) {
@@ -164,6 +147,31 @@ function setInst(mesh, i, x, y, z, s, rotY = 0, sy = s) {
   a[o + 8] = sn; a[o + 9] = 0; a[o + 10] = c; a[o + 11] = 0;
   a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1;
 }
+// draws the horde (grunts) and Ananse's spiderlings; returns nothing, sets both meshes
+function drawEnemies(sq, time, dt, animate) {
+  let ei = 0, si = 0;
+  for (let i = 0; i < G.enemies.length; i++) {
+    const e = G.enemies[i];
+    if (e.z < sq.z - Q.enemyDrawDist) continue;
+    const bob = animate && e.active ? Math.abs(Math.sin(time * 10 + e.ph)) * 0.07 : 0;
+    if (e.kind === 3) {
+      if (si >= 400) continue;
+      setInst(spiderMesh, si, e.x, bob * 0.5, e.z, 1.2, Math.sin(time * 8 + e.ph) * 0.3);
+      if (e.flash > 0) { e.flash -= dt; setCol(spiderMesh, si, 3, 3, 3); } else setCol(spiderMesh, si, 1, 1, 1);
+      si++;
+      continue;
+    }
+    setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
+    if (animate && e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
+    else enemyTint(ei, e);
+    ei++;
+  }
+  for (const [m, n] of [[enemyMesh, ei], [spiderMesh, si]]) {
+    m.count = n;
+    m.instanceMatrix.needsUpdate = true;
+    m.instanceColor.needsUpdate = true;
+  }
+}
 function enemyTint(i, e) {
   if (e.kind === 2) setCol(enemyMesh, i, 0.5, 0.42, 0.4);
   else if (e.kind === 1) setCol(enemyMesh, i, 0.55, 0.5, 0.9);
@@ -173,6 +181,20 @@ function setCol(mesh, i, r, g, b) {
   const a = mesh.instanceColor.array, o = i * 3;
   a[o] = r; a[o + 1] = g; a[o + 2] = b;
 }
+
+// web stuck over the squad while slowed by Ananse
+const squadWeb = new THREE.Mesh(new THREE.CircleGeometry(1, 12), new THREE.MeshBasicMaterial({
+  transparent: true, depthWrite: false, side: THREE.DoubleSide, map: (() => {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const x = c.getContext('2d'); x.strokeStyle = '#fff'; x.lineWidth = 3;
+    for (let i = 0; i < 8; i++) { x.beginPath(); x.moveTo(64, 64); x.lineTo(64 + Math.cos(i * 0.785) * 64, 64 + Math.sin(i * 0.785) * 64); x.stroke(); }
+    for (const r of [16, 32, 48, 62]) { x.beginPath(); for (let i = 0; i <= 8; i++) x.lineTo(64 + Math.cos(i * 0.785) * r, 64 + Math.sin(i * 0.785) * r); x.stroke(); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  })(),
+}));
+squadWeb.rotation.x = -Math.PI / 2;
+squadWeb.visible = false;
+scene.add(squadWeb);
 
 // squad shadow blob
 const squadShadow = new THREE.Mesh(
@@ -238,6 +260,8 @@ function gateLabel(g, panelW = 5.7, grow = false) {
     const positive = g.op === '+' || g.op === 'x';
     ctx.fillStyle = positive ? 'rgba(60,140,255,0.55)' : 'rgba(255,60,60,0.55)';
     roundRect(ctx, 4, 4, w - 8, h - 8, 18); ctx.fill();
+    kenteBand(ctx, 10, 6, w - 20, 12); // woven Kente trim
+    kenteBand(ctx, 10, h - 18, w - 20, 12);
     ctx.lineWidth = 6; ctx.strokeStyle = positive ? '#bfe0ff' : '#ffc4c4'; ctx.stroke();
     const txt = `${g.op}${g.v}`;
     outlinedText(ctx, txt, w / 2, h / 2 + (grow ? 12 : 4), Math.min(78, ((w - 30) / txt.length) * 1.7), '#fff', positive ? '#123a86' : '#7a1212');
@@ -257,8 +281,11 @@ function pickupLabel(p) {
   const pal = pickupColors[p.color];
   const label = makeLabel(256, 160, (ctx, w, h) => {
     ctx.fillStyle = pal.edge; roundRect(ctx, 6, 14, w - 12, h - 20, 16); ctx.fill();
-    ctx.fillStyle = pal.bg; roundRect(ctx, 6, 6, w - 12, h - 24, 16); ctx.fill();
-    outlinedText(ctx, `${p.op}${p.v}`, w / 2, h / 2 - 4, 84, '#fff', pal.stroke);
+    ctx.fillStyle = '#d4a63a'; roundRect(ctx, 6, 6, w - 12, h - 24, 16); ctx.fill(); // brass frame
+    ctx.fillStyle = pal.bg; roundRect(ctx, 14, 14, w - 28, h - 40, 12); ctx.fill();
+    const bonus = p.color !== 'blue';
+    if (bonus) drawSankofa(ctx, 46, h / 2 - 8, 44, pal.stroke);
+    outlinedText(ctx, `${p.op}${p.v}`, bonus ? w / 2 + 22 : w / 2, h / 2 - 6, bonus ? 74 : 84, '#fff', pal.stroke);
   });
   label.draw();
   disposables.push(label.tex);
@@ -267,12 +294,14 @@ function pickupLabel(p) {
 
 function barrierLabel() {
   const label = makeLabel(512, 200, (ctx, w, h, hp) => {
-    ctx.fillStyle = '#4a4d55'; ctx.fillRect(0, 0, w, h);
-    hazardStripes(ctx, 0, 0, w, 34);
-    hazardStripes(ctx, 0, h - 34, w, 34);
-    ctx.fillStyle = '#5c6069'; ctx.fillRect(0, 34, w, h - 68);
-    for (const bx of [22, w - 22]) { ctx.fillStyle = '#2b2d33'; ctx.fillRect(bx - 10, 34, 20, h - 68); }
-    outlinedText(ctx, String(Math.max(0, Math.ceil(hp))), w / 2, h / 2 + 4, 96, '#fff', '#1a1a1a');
+    ctx.fillStyle = '#6b4424'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 4; i++) { // planks
+      ctx.fillStyle = i % 2 ? '#9a6a3a' : '#8a5c30'; ctx.fillRect(6, 6 + i * ((h - 12) / 4), w - 12, (h - 12) / 4 - 4);
+    }
+    hazardStripes(ctx, 0, 0, w, 22);
+    hazardStripes(ctx, 0, h - 22, w, 22);
+    for (const bx of [26, w - 26]) { ctx.fillStyle = '#3a2412'; ctx.beginPath(); ctx.arc(bx, h / 2, 8, 0, 7); ctx.fill(); }
+    outlinedText(ctx, String(Math.max(0, Math.ceil(hp))), w / 2, h / 2 + 4, 96, '#fff', '#2a1400');
   });
   disposables.push(label.tex);
   return label;
@@ -281,13 +310,17 @@ function barrierLabel() {
 function weaponLabel(widthUnits, heightUnits) {
   const H = 256, W = Math.round((H * widthUnits) / heightUnits);
   const label = makeLabel(W, H, (ctx, w, h, hp, name) => {
-    ctx.fillStyle = '#7a4a12'; ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#e8902a'; ctx.fillRect(10, 10, w - 20, h - 20);
-    ctx.fillStyle = 'rgba(40,20,0,.6)'; roundRect(ctx, 22, 22, w - 44, h - 44, 18); ctx.fill();
-    const fit = (txt, max) => Math.min(max, ((w - 60) / txt.length) * 1.55);
-    outlinedText(ctx, name, w / 2, h * 0.33, fit(name, 78), '#ffe27a', '#3a2000');
+    ctx.fillStyle = '#4a2a12'; ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 5; i++) { ctx.fillStyle = i % 2 ? '#9a6236' : '#a8703e'; ctx.fillRect(8, 8 + i * ((h - 16) / 5), w - 16, (h - 16) / 5 - 3); }
+    ctx.fillStyle = 'rgba(40,20,0,.55)'; roundRect(ctx, 22, 22, w - 44, h - 44, 18); ctx.fill();
+    ctx.globalAlpha = 0.9;
+    outlinedText(ctx, 'COCOA · GHANA', w / 2, 44, 22, '#f2d9a0', '#3a2000');
+    ctx.globalAlpha = 1;
+    drawDwennimmen(ctx, 70, h * 0.62, 62, '#ffe27a');
+    const fit = (txt, max) => Math.min(max, ((w - 150) / txt.length) * 1.55);
+    outlinedText(ctx, name, w / 2 + 34, h * 0.45, fit(name, 70), '#ffe27a', '#3a2000');
     const hpTxt = String(Math.max(0, Math.ceil(hp)));
-    outlinedText(ctx, hpTxt, w / 2, h * 0.7, fit(hpTxt, 92), '#fff', '#1a1a1a');
+    outlinedText(ctx, hpTxt, w / 2 + 34, h * 0.76, fit(hpTxt, 84), '#fff', '#1a1a1a');
   });
   disposables.push(label.tex);
   return label;
@@ -310,13 +343,14 @@ const api = {
   HP_PER_SOLDIER,
   spawnEnemy(x, z, kind = 0) {
     if (G.enemies.length >= MAX_ENEMIES) return;
-    const tough = kind === 1;
+    const tough = kind === 1; // kind 3: Ananse's spiderlings (weak but fast)
     G.enemies.push({
       x, z, hp: tough ? 4 : 1, kind, tough, s: tough ? 1.45 : 1, cost: tough ? 3 : 1,
       xmin: -ROAD_HALF + 0.3, xmax: ROAD_HALF - 0.3, zMax: Infinity, lane: false,
-      ph: Math.random() * 6.28, speed: ENEMY_SPEED * (0.9 + Math.random() * 0.2), active: true, flash: 0,
+      ph: Math.random() * 6.28, speed: ENEMY_SPEED * (kind === 3 ? 1.5 : 1) * (0.9 + Math.random() * 0.2), active: true, flash: 0,
     });
   },
+  web: (t) => { G.webT = Math.max(G.webT || 0, t); floatText('WEBBED!', G.squad.x, 2.6, G.squad.z - 1, 'bad'); },
   anim: (fn) => G.anims.push(fn),
   addZone: (z) => hazards.addZone(z),
 };
@@ -327,7 +361,7 @@ let level = parseInt(localStorage.getItem('level') || '1', 10) || 1;
 function clearLevel() {
   for (const c of [...levelGroup.children]) {
     levelGroup.remove(c);
-    c.traverse((o) => { if (o.geometry) o.geometry.dispose(); });
+    c.traverse((o) => { if (o.geometry && !o.userData.shared) o.geometry.dispose(); });
   }
   disposables.forEach((t) => t.dispose());
   disposables.length = 0;
@@ -336,12 +370,17 @@ function clearLevel() {
 }
 
 const metalMat = new THREE.MeshLambertMaterial({ color: 0x5a5e66 });
-const postMat = new THREE.MeshLambertMaterial({ color: 0x8a8f99 });
+const postMat = new THREE.MeshLambertMaterial({ color: 0x7a4a24 }); // carved wood
+const goldMat = new THREE.MeshLambertMaterial({ color: 0xe0b030 });
 const wallMat = new THREE.MeshLambertMaterial({ color: 0x9a9ca3 });
-const crateMat = new THREE.MeshLambertMaterial({ color: 0xc9782a });
+const crateMat = new THREE.MeshLambertMaterial({ color: 0x9a6236 });
+const sceneryMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+const barrierGeos = { bus: [trotro(0xf4f0e6, 0x2f6fe0), trotro(0xf2c418, 0x2f8a3a)], stall: [stall(0xd8312b, 0x2f6fe0)], goods: [goodsStack()] };
+const goldWeightGeos = [makeGoldWeight(false), makeGoldWeight(true)];
 
 function newGame(L) {
   clearLevel();
+  squadWeb.visible = false;
   const d = buildLevel(L);
   G = {
     L, d,
@@ -361,8 +400,9 @@ function newGame(L) {
     weapon: 0,
     viewBottomZ: 30,
     anims: [],
+    webT: 0,
   };
-  applyTheme(THEMES[d.theme]);
+  applyTheme(THEMES[d.theme], L);
   setWeapon(0, true);
 
   // gates
@@ -389,6 +429,9 @@ function newGame(L) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3, 0.22), postMat);
       post.position.set(px, 1.5, 0);
       grp.add(post);
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.2, 0.34), goldMat);
+      cap.position.set(px, 3.05, 0);
+      grp.add(cap);
     }
     levelGroup.add(grp);
     G.gates.push({ z: gd.z, sides, grp, used: false, grow: !!gd.grow, cycle: !!gd.cycle, cycleT: 1.6, flip: 0 });
@@ -461,11 +504,30 @@ function newGame(L) {
     const label = isWeapon ? weaponLabel(w, 2.2) : barrierLabel();
     const drawLabel = isWeapon ? (hp) => label.draw(hp, WEAPONS[b.weapon].name) : (hp) => label.draw(hp);
     drawLabel(b.hp);
-    const side = isWeapon ? crateMat : metalMat;
+    const side = isWeapon ? crateMat : postMat;
     const mats = [side, side, side, side, new THREE.MeshLambertMaterial({ map: label.tex }), side];
-    const h = isWeapon ? 2.2 : 1.6;
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, isWeapon ? 1.2 : 0.6), mats);
-    mesh.position.set((b.x0 + b.x1) / 2, h / 2, b.z);
+    const h = isWeapon ? 2.2 : 1.4;
+    const mesh = new THREE.Group();
+    const front = new THREE.Mesh(new THREE.BoxGeometry(w, h, isWeapon ? 1.2 : 0.3), mats);
+    front.position.y = h / 2;
+    mesh.add(front);
+    if (isWeapon) { // cocoa sacks on top
+      for (const sx of [-0.25, 0.2]) {
+        const sack = new THREE.Mesh(new THREE.SphereGeometry(0.4, 8, 6).scale(1.2, 0.7, 0.9), new THREE.MeshLambertMaterial({ color: 0xcbb98e }));
+        sack.position.set(sx * w, h + 0.2, 0);
+        mesh.add(sack);
+      }
+    } else { // a broken-down trotro or a market stall behind the sign
+      const k = Math.abs(Math.round(b.z * 7 + b.x0 * 3)) % 3;
+      const geo = k === 0 ? barrierGeos.bus[Math.abs(Math.round(b.z)) % 2] : k === 1 ? barrierGeos.stall[0] : barrierGeos.goods[0];
+      const prop = new THREE.Mesh(geo, sceneryMat);
+      if (k === 0) { prop.rotation.y = Math.PI / 2; prop.scale.set(1, 1, Math.min(1, (w + 0.2) / 4.4)); }
+      else prop.scale.setScalar(Math.min(1.4, w / 2.3));
+      prop.position.z = -1.4;
+      prop.userData.shared = true;
+      mesh.add(prop);
+    }
+    mesh.position.set((b.x0 + b.x1) / 2, 0, b.z);
     label.redraw = drawLabel;
     levelGroup.add(mesh);
     G.barriers.push({ ...b, maxHp: b.hp, mesh, label, dirty: false, alive: true, shakeT: 0 });
@@ -489,6 +551,11 @@ function newGame(L) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.6, 0.12), postMat);
     post.position.y = 0.3;
     grp.add(post);
+    const gw = new THREE.Mesh(goldWeightGeos[big ? 1 : 0], sceneryMat); // Akan gold weight / carved stool
+    gw.position.set(0, big ? 2.05 : 1.65, -0.15);
+    gw.scale.setScalar(big ? 1.1 : 1.3);
+    gw.userData.shared = true;
+    grp.add(gw);
     grp.position.set(p.x, 0, p.z);
     levelGroup.add(grp);
     G.pickups.push({ ...p, grp, taken: false, t: 0 });
@@ -700,7 +767,10 @@ function update(dt) {
   const [la, lb] = laneBounds();
   sq.tx = THREE.MathUtils.clamp(sq.tx, la + sq.rx, lb - sq.rx);
   if (sq.rx * 2 > lb - la) sq.tx = (la + lb) / 2;
-  sq.x += (sq.tx - sq.x) * Math.min(1, dt * 12);
+  if (G.webT > 0) G.webT -= dt; // stuck in Ananse's web: steering is sluggish for a moment
+  sq.x += (sq.tx - sq.x) * Math.min(1, dt * (G.webT > 0 ? 2 : 12));
+  squadWeb.visible = G.webT > 0;
+  if (squadWeb.visible) { squadWeb.position.set(sq.x, 1.0, sq.z); squadWeb.scale.set(sq.rx + 0.4, sq.rz + 0.4, 1); squadWeb.material.opacity = Math.min(0.8, G.webT); }
 
   // banners
   const bf = G.bannerFlags;
@@ -838,6 +908,7 @@ function update(dt) {
     if (!boss.active && dz < 40) {
       boss.active = true;
       banner(`BOSS: ${boss.name}`);
+      sfx.drums();
       hud.bossBar.classList.remove('hidden');
     }
     if (boss.active) {
@@ -954,30 +1025,19 @@ function update(dt) {
     }
     if (dead) { G.bullets[i] = G.bullets[G.bullets.length - 1]; G.bullets.pop(); continue; }
     setInst(bulletMesh, bi, b.x, 0.47, b.z, 1);
-    setCol(bulletMesh, bi++, bc[0], bc[1], bc[2]);
+    const kc = G.weapon === 3 ? KENTE_COLORS[i % 3] : bc;
+    setCol(bulletMesh, bi++, kc[0], kc[1], kc[2]);
   }
   bulletMesh.count = bi;
   bulletMesh.instanceMatrix.needsUpdate = true;
   bulletMesh.instanceColor.needsUpdate = true;
 
   // remove shot enemies & draw
-  let ei = 0;
   for (let i = G.enemies.length - 1; i >= 0; i--) {
     const e = G.enemies[i];
     if (e.hp <= 0) { G.enemies[i] = G.enemies[G.enemies.length - 1]; G.enemies.pop(); continue; }
   }
-  for (let i = 0; i < G.enemies.length; i++) {
-    const e = G.enemies[i];
-    if (e.z < sq.z - Q.enemyDrawDist) continue;
-    const bob = e.active ? Math.abs(Math.sin(time * 10 + e.ph)) * 0.07 : 0;
-    setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
-    if (e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
-    else enemyTint(ei, e);
-    ei++;
-  }
-  enemyMesh.count = ei;
-  enemyMesh.instanceMatrix.needsUpdate = true;
-  enemyMesh.instanceColor.needsUpdate = true;
+  drawEnemies(sq, time, dt, true);
 
   // barrier labels (throttled) + shake
   for (const br of G.barriers) {
@@ -1030,8 +1090,9 @@ function setWeapon(w, silent, x, z) {
   const changed = w !== G.weapon;
   G.weapon = w;
   soldierMeshes.forEach((m, r) => { m.geometry = soldierGeos[w][r]; });
+  bulletMesh.geometry = bulletGeos[w];
   const wpn = WEAPONS[w];
-  hud.weapon.textContent = `🔫 ${wpn.name}` + (w > 0 ? ` ×${wpn.rate}` : '');
+  hud.weapon.textContent = `${wpn.icon} ${wpn.name}` + (w > 0 ? ` ×${wpn.rate}` : '');
   hud.weapon.dataset.tier = String(w);
   if (!silent && changed) {
     banner(`${wpn.name}! FIRE RATE ×${wpn.rate}`);
@@ -1063,7 +1124,7 @@ function startGame() {
   newGame(level);
   state = 'play';
   hud.pause.classList.remove('hidden');
-  banner(`LEVEL ${level}`);
+  banner(`LEVEL ${level}\n${THEMES[G.d.theme].title}`);
 }
 
 function win() {
@@ -1102,7 +1163,7 @@ function applyQuality() {
   scene.fog.far = lowQ ? 80 : 120;
   camera.far = lowQ ? 120 : 220;
   camera.updateProjectionMatrix();
-  worldRefs.ruin.visible = !lowQ;
+  if (G) applyTheme(THEMES[G.d.theme], G.L);
   if (G) rebuildFormation();
   hud.quality.textContent = { auto: lowQ ? 'AUTO·LOW' : 'AUTO', high: 'HIGH', low: 'LOW' }[qualityMode];
 }
@@ -1161,8 +1222,8 @@ function toMainMenu() {
   state = 'menu';
   hud.count.classList.add('hidden');
   hud.pause.classList.add('hidden');
-  hud.startLevel.textContent = `LEVEL ${level}`;
   newGame(level);
+  hud.startLevel.textContent = `LEVEL ${level} · ${THEMES[G.d.theme].title}`;
   show(hud.start);
 }
 hud.pause.addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); pauseGame(); });
@@ -1204,11 +1265,11 @@ hud.quality.addEventListener('click', (e) => {
   e.stopPropagation();
   setQualityMode(QUALITY_MODES[(QUALITY_MODES.indexOf(qualityMode) + 1) % QUALITY_MODES.length]);
 });
-hud.startLevel.textContent = `LEVEL ${level}`;
 applyQuality();
 
 // ---------------- main loop ----------------
 newGame(level); // show the level behind the menu
+hud.startLevel.textContent = `LEVEL ${level} · ${THEMES[G.d.theme].title}`;
 let last = performance.now();
 let paused = false;
 let timeScale = 1;
@@ -1273,16 +1334,7 @@ function updateIdle() {
   drawSoldiers(null);
   squadShadow.position.set(sq.x, 0.02, sq.z);
   squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
-  let ei = 0;
-  for (const e of G.enemies) {
-    if (e.z < sq.z - Q.enemyDrawDist) continue;
-    setInst(enemyMesh, ei, e.x, 0, e.z, e.s);
-    enemyTint(ei, e);
-    ei++;
-  }
-  enemyMesh.count = ei;
-  enemyMesh.instanceMatrix.needsUpdate = true;
-  enemyMesh.instanceColor.needsUpdate = true;
+  drawEnemies(sq, 0, 0, false);
   bulletMesh.count = 0; particleMesh.count = 0;
   hud.count.textContent = String(G.count);
   const [cx, cy] = toScreen(sq.x, 1.6, sq.z - sq.rz);
@@ -1298,4 +1350,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && (location.protocol =
 }
 
 // expose for debugging / automated checks
-window.__game = { get G() { return G; }, hazards, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };
+window.__game = { get G() { return G; }, hazards, setWeapon: (w) => setWeapon(w, true), get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };

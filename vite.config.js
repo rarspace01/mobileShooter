@@ -40,7 +40,8 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
   if (req.mode === 'navigate') {
     // page: try the network first so a new deploy is picked up, fall back to the cached copy offline
-    e.respondWith(fetch(req).catch(() => caches.match('./', { ignoreSearch: true, ignoreVary: true })));
+    // (no-cache: revalidate with the server instead of using the browser's ~10 min HTTP cache of the page)
+    e.respondWith(fetch(req, { cache: 'no-cache' }).catch(() => caches.match('./', { ignoreSearch: true, ignoreVary: true })));
     return;
   }
   // hashed assets / icons: cache first

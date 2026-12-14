@@ -42,6 +42,30 @@ export class Sfx {
   boom() { if (this._ok()) { this._noise(0.5, 400, 0.6); this._tone(120, 40, 0.4, 0.3, 'sine'); } }
   gain() { if (this._ok()) this._tone(500, 1100, 0.15, 0.12, 'triangle'); }
   loss() { if (this._ok()) this._tone(300, 120, 0.2, 0.15, 'sawtooth'); }
-  win() { if (this._ok()) [523, 659, 784, 1046].forEach((f, i) => setTimeout(() => this._tone(f, f, 0.25, 0.15, 'triangle'), i * 120)); }
+  // talking drum (atumpan) style: pitch-bending drum hits when a boss appears
+  _drum(f0, f1, dur, gain) {
+    const t = this.ctx.currentTime;
+    const o = this.ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.8);
+    const g = this.ctx.createGain(); g.gain.setValueAtTime(gain, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    o.connect(g); g.connect(this.master); o.start(t); o.stop(t + dur);
+    this._noise(0.04, 1800, gain * 0.35);
+  }
+  drums() {
+    if (!this._ok()) return;
+    // two drums (high / low) "speaking" a short phrase
+    const phrase = [[180, 140, 0], [180, 140, 150], [120, 95, 300], [200, 120, 520], [120, 90, 670], [120, 90, 820]];
+    phrase.forEach(([a, b, ms]) => setTimeout(() => this._ok() && this._drum(a, b, 0.32, 0.5), ms));
+  }
+  // short highlife-style victory tune: bright guitar-like picking over a bass line
+  win() {
+    if (!this._ok()) return;
+    const pick = (f, ms, d = 0.22) => setTimeout(() => this._ok() && this._tone(f, f * 0.995, d, 0.09, 'triangle'), ms);
+    const bass = (f, ms) => setTimeout(() => this._ok() && this._tone(f, f, 0.3, 0.12, 'sine'), ms);
+    const melody = [784, 659, 784, 880, 784, 659, 587, 659, 784, 1046];
+    melody.forEach((f, i) => pick(f, i * 110 + (i % 2) * 25));
+    [196, 247, 262, 196].forEach((f, i) => bass(f, i * 280));
+    [523, 659, 784].forEach((f) => pick(f, 1150, 0.6));
+  }
   lose() { if (this._ok()) [400, 300, 200].forEach((f, i) => setTimeout(() => this._tone(f, f * 0.9, 0.3, 0.15, 'sawtooth'), i * 180)); }
 }

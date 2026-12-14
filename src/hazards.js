@@ -12,19 +12,19 @@ export function createHazards(api) {
   // shared materials
   const zoneMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.35, depthWrite: false });
   const ringMat = (color) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-  const shotMat = new THREE.MeshBasicMaterial({ color: 0xff6a1a });
-  const spikeMat = new THREE.MeshLambertMaterial({ color: 0xd9dde4 });
-  const plateMat = new THREE.MeshLambertMaterial({ color: 0x3b3e46 });
+  const shotMat = new THREE.MeshLambertMaterial({ color: 0x8a8580 }); // slingshot stones
+  const spikeMat = new THREE.MeshLambertMaterial({ color: 0xc9b860 }); // sharpened bamboo
+  const plateMat = new THREE.MeshLambertMaterial({ color: 0x5a4632 });
 
   function build(d) {
     saws = []; spikes = []; turrets = []; shots = []; barrels = []; zones = [];
     const group = api.group;
 
     for (const sd of d.saws) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.12, 0.25), plateMat);
-      rail.position.set(0, 0.06, sd.z);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(12, 0.04, 1.4), new THREE.MeshLambertMaterial({ color: 0x6a4a30 })); // worn dirt track
+      rail.position.set(0, 0.02, sd.z);
       group.add(rail);
-      const obj = makeSaw();
+      const obj = makeSaw(saws.length % 2 ? 'coconut' : 'pod');
       obj.position.set(0, 0, sd.z);
       group.add(obj);
       saws.push({ ...sd, obj, x: 0, cooldown: 0 });
@@ -40,7 +40,7 @@ export function createHazards(api) {
         grp.add(plate);
         // a grid of spikes as one instanced mesh
         const cols = 6, rows = 6;
-        const inst = new THREE.InstancedMesh(new THREE.ConeGeometry(0.13, 0.7, 6), spikeMat, cols * rows);
+        const inst = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.01, 0.1, 0.8, 5), spikeMat, cols * rows);
         const m = new THREE.Matrix4();
         let i = 0;
         for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
@@ -135,11 +135,12 @@ export function createHazards(api) {
       }
     }
 
-    // saws: slide across the road, cut troopers they touch
+    // rolling cocoa pods / coconuts: sweep across the road, knock over troopers they touch
     for (const s of saws) {
+      const px = s.x;
       s.x = Math.sin(time * s.speed + s.phase) * SAW_AMPLITUDE;
       s.obj.position.x = s.x;
-      s.obj.userData.disc.rotation.z -= dt * 18;
+      s.obj.userData.disc.rotation.z -= (s.x - px) / 0.8; // roll without slipping
       s.cooldown -= dt;
       if (playing && s.cooldown <= 0 && Math.abs(sq.z - s.z) < sq.rz + 1) {
         const n = api.killInArea((x, z) => Math.abs(x - s.x) < 0.8 && Math.abs(z - s.z) < 0.55, s.x, s.z);
@@ -155,7 +156,7 @@ export function createHazards(api) {
       const h = up ? 1 : warn ? 0.25 + Math.abs(Math.sin(time * 20)) * 0.1 : 0.02;
       for (const f of sp.fields) {
         f.spikesGrp.scale.y += (h - f.spikesGrp.scale.y) * Math.min(1, dt * 25);
-        f.plate.material.color.setHex(up ? 0x8a2a20 : warn ? 0xc9781a : 0x3b3e46);
+        f.plate.material.color.setHex(up ? 0x8a2a20 : warn ? 0xc9781a : 0x5a4632);
       }
       sp.cooldown -= dt;
       if (playing && up && sp.cooldown <= 0) {
@@ -175,8 +176,8 @@ export function createHazards(api) {
         t.fireT -= dt;
         if (t.fireT <= 0) {
           t.fireT = Math.max(0.8, 1.5 - G.L * 0.05);
-          const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.22, 10, 8), shotMat);
-          mesh.position.set(t.x, 1.1, t.z + 0.8);
+          const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22), shotMat);
+          mesh.position.set(t.x, 2.2, t.z + 0.4);
           api.group.add(mesh);
           const tx = sq.x, tz = sq.z;
           const len = Math.hypot(tx - t.x, tz - t.z) || 1;

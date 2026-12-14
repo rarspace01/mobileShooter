@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 // ---------- helpers ----------
-function paint(geo, hex) {
+export function paint(geo, hex) {
   const c = new THREE.Color(hex);
   const n = geo.attributes.position.count;
   const arr = new Float32Array(n * 3);
@@ -11,7 +11,7 @@ function paint(geo, hex) {
   return geo;
 }
 
-function part(geo, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
+export function part(geo, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
   if (rx) geo.rotateX(rx);
   if (ry) geo.rotateY(ry);
   if (rz) geo.rotateZ(rz);
@@ -32,13 +32,27 @@ export const RANKS = [
 export function makeSoldierGeometry(weapon = { gun: 0x30343c, len: 0.42, name: 'RIFLE' }, rank = RANKS[0]) {
   const blue = rank.color, dark = rank.dark, skin = 0xf2c49b, gun = weapon.gun;
   const L = weapon.len;
-  const gunParts = [part(new THREE.BoxGeometry(0.06, 0.07, L), gun, 0.14, 0.47, 0.04 - L / 2)];
-  if (weapon.name === 'MINIGUN') {
-    gunParts.push(part(new THREE.CylinderGeometry(0.07, 0.07, L * 0.8, 8), gun, 0.14, 0.47, 0.0 - L / 2, Math.PI / 2));
-  } else if (weapon.name === 'SMG') {
-    gunParts.push(part(new THREE.BoxGeometry(0.05, 0.14, 0.06), gun, 0.14, 0.38, -0.08));
-  } else if (weapon.name === 'LASER') {
-    gunParts.push(part(new THREE.BoxGeometry(0.1, 0.1, L * 0.6), 0x9ff4ff, 0.14, 0.5, -L / 2));
+  let gunParts;
+  if (weapon.name === 'SLINGSHOT') { // wooden Y fork with a rubber band
+    gunParts = [
+      part(new THREE.BoxGeometry(0.05, 0.05, 0.2), gun, 0.14, 0.47, -0.12),
+      part(new THREE.BoxGeometry(0.04, 0.14, 0.04), gun, 0.09, 0.55, -0.22, 0, 0, 0.35),
+      part(new THREE.BoxGeometry(0.04, 0.14, 0.04), gun, 0.19, 0.55, -0.22, 0, 0, -0.35),
+      part(new THREE.BoxGeometry(0.16, 0.02, 0.02), 0xc8322a, 0.14, 0.6, -0.22),
+    ];
+  } else if (weapon.name === 'PURE WATER') { // a bag of water sachets
+    gunParts = [
+      part(new THREE.BoxGeometry(0.16, 0.14, 0.22), 0xeaf6ff, 0.16, 0.45, -0.12),
+      part(new THREE.BoxGeometry(0.17, 0.04, 0.23), gun, 0.16, 0.45, -0.12),
+    ];
+  } else if (weapon.name === 'COCOA CANNON') { // wooden tube loaded with a cocoa pod
+    gunParts = [
+      part(new THREE.CylinderGeometry(0.07, 0.08, L, 8), gun, 0.14, 0.47, 0.04 - L / 2, Math.PI / 2),
+      part(new THREE.SphereGeometry(0.075, 8, 6), 0xf0a02a, 0.14, 0.47, 0.02 - L),
+    ];
+  } else { // KENTE BEAM: gold tube with green / red rings
+    gunParts = [part(new THREE.CylinderGeometry(0.06, 0.06, L, 8), gun, 0.14, 0.47, 0.04 - L / 2, Math.PI / 2)];
+    for (let i = 0; i < 3; i++) gunParts.push(part(new THREE.CylinderGeometry(0.07, 0.07, 0.05, 8), i % 2 ? 0xc8322a : 0x2f8a3a, 0.14, 0.47, -0.08 - i * 0.14, Math.PI / 2));
   }
   const g = mergeGeometries([
     ...gunParts,
@@ -66,75 +80,12 @@ export function makeEnemyGeometry() {
   ]);
 }
 
-export function makeBulletGeometry() {
-  return paint(new THREE.BoxGeometry(0.07, 0.07, 0.55), 0xffffff); // tinted per weapon via instance colour
-}
-
-// ---------- Boss: a big brute built from parts so limbs can swing ----------
-export function makeBoss(look = {}) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
-
-  const jacket = look.jacket ?? 0xc8322a;
-  const jacketDark = new THREE.Color(jacket).multiplyScalar(0.7).getHex();
-  const skin = 0xeab08a, pants = 0x3b3f4a, hair = 0xff8a1e, boot = 0x2a2a2a;
-
-  const mk = (geo, color, x, y, z) => {
-    const m = new THREE.Mesh(paint(geo, color), mat);
-    m.position.set(x, y, z);
-    return m;
-  };
-
-  // legs (pivot at hip)
-  const legL = new THREE.Group(); legL.position.set(-0.45, 1.3, 0);
-  legL.add(mk(new THREE.CapsuleGeometry(0.3, 0.7, 4, 10), pants, 0, -0.6, 0));
-  legL.add(mk(new THREE.BoxGeometry(0.5, 0.3, 0.7), boot, 0, -1.15, 0.1));
-  const legR = legL.clone(); legR.position.x = 0.45;
-  body.add(legL, legR);
-
-  // torso
-  const torso = mk(new THREE.CapsuleGeometry(0.95, 0.7, 6, 14), jacket, 0, 2.35, 0);
-  torso.scale.set(1.1, 1, 0.8);
-  body.add(torso);
-  const belt = mk(new THREE.CylinderGeometry(0.98, 0.98, 0.22, 16), 0x2b2b2b, 0, 1.6, 0);
-  belt.scale.set(1.1, 1, 0.8);
-  body.add(belt);
-  const shirt = mk(new THREE.BoxGeometry(0.55, 0.9, 0.2), 0xf3f0e8, 0, 2.6, 0.72);
-  body.add(shirt);
-
-  // head
-  const head = new THREE.Group(); head.position.set(0, 3.55, 0.05);
-  head.add(mk(new THREE.SphereGeometry(0.55, 16, 12), skin, 0, 0, 0));
-  head.add(mk(new THREE.BoxGeometry(0.7, 0.18, 0.2), skin, 0, -0.18, 0.42)); // jaw
-  head.add(mk(new THREE.BoxGeometry(0.16, 0.08, 0.05), 0x222222, -0.18, 0.12, 0.52));
-  head.add(mk(new THREE.BoxGeometry(0.16, 0.08, 0.05), 0x222222, 0.18, 0.12, 0.52));
-  const mohawk = mk(new THREE.ConeGeometry(0.22, 0.9, 8), hair, 0, 0.6, -0.05);
-  mohawk.rotation.x = -0.35;
-  head.add(mohawk);
-  const mohawk2 = mk(new THREE.ConeGeometry(0.18, 0.7, 8), hair, 0, 0.45, -0.4);
-  mohawk2.rotation.x = -0.9;
-  head.add(mohawk2);
-  body.add(head);
-
-  // arms (pivot at shoulder)
-  const armL = new THREE.Group(); armL.position.set(-1.2, 2.9, 0);
-  armL.add(mk(new THREE.CapsuleGeometry(0.3, 0.8, 4, 10), jacketDark, 0, -0.55, 0));
-  armL.add(mk(new THREE.SphereGeometry(0.36, 12, 10), skin, 0, -1.25, 0.05));
-  const armR = armL.clone(); armR.position.x = 1.2;
-  body.add(armL, armR);
-
-  // drop shadow
-  const shadow = new THREE.Mesh(
-    new THREE.CircleGeometry(1.4, 20),
-    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.25, depthWrite: false })
-  );
-  shadow.rotation.x = -Math.PI / 2; shadow.position.y = 0.02;
-  root.add(shadow);
-
-  root.userData = { body, legL, legR, armL, armR, head, mat };
-  return root;
+// projectiles, tinted per weapon via instance colour
+export function makeBulletGeometry(shape = 'pebble') {
+  if (shape === 'pebble') return paint(new THREE.DodecahedronGeometry(0.09), 0xffffff);
+  if (shape === 'sachet') return paint(new THREE.BoxGeometry(0.2, 0.05, 0.26), 0xffffff);
+  if (shape === 'pod') return paint(new THREE.SphereGeometry(0.1, 8, 6).scale(1, 1, 1.9), 0xffffff);
+  return paint(new THREE.BoxGeometry(0.08, 0.08, 0.9), 0xffffff); // kente beam
 }
 
 // ---------- canvas labels ----------
@@ -240,44 +191,6 @@ export function makeTank(look = {}) {
   return root;
 }
 
-// Warlock Totem: stacked masks with glowing eyes and a floating orb; faces +Z.
-export function makeTotem(look = {}) {
-  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
-  const mk = partMaker(mat);
-  const wood = look.color ?? 0x7a4a2a, woodDark = 0x4a2a14, paintC = 0x1f9e8f;
-  const root = new THREE.Group();
-  const body = new THREE.Group(); root.add(body);
-  body.add(mk(new THREE.CylinderGeometry(1.4, 1.7, 0.6, 8), 0x6b6f78, 0, 0.3, 0)); // stone base
-  const eyeMat = glow(0xb84dff);
-  const eyes = [];
-  for (let i = 0; i < 3; i++) {
-    const y = 1.2 + i * 1.35;
-    const w = 1.7 - i * 0.15;
-    body.add(mk(new THREE.BoxGeometry(w, 1.25, w), i % 2 ? woodDark : wood, 0, y, 0));
-    body.add(mk(new THREE.BoxGeometry(w * 0.8, 0.18, 0.1), paintC, 0, y - 0.35, w / 2 + 0.02)); // mouth stripe
-    body.add(mk(new THREE.ConeGeometry(0.15, 0.45, 4).rotateX(Math.PI / 2), woodDark, 0, y - 0.02, w / 2 + 0.2)); // nose
-    for (const ex of [-0.32, 0.32]) {
-      const e = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.16, 0.06), eyeMat);
-      e.position.set(ex, y + 0.25, w / 2 + 0.03);
-      body.add(e); eyes.push(e);
-    }
-  }
-  // wings
-  for (const sx of [-1, 1]) {
-    const wing = mk(new THREE.BoxGeometry(1.6, 0.9, 0.18), paintC, sx * 1.55, 4.0, 0);
-    wing.rotation.z = sx * 0.35;
-    body.add(wing);
-    body.add(mk(new THREE.BoxGeometry(1.0, 0.5, 0.2), 0xe8c050, sx * 2.25, 4.35, 0));
-  }
-  body.add(mk(new THREE.ConeGeometry(0.75, 0.9, 4), 0xe8c050, 0, 5.15, 0)); // crown
-  const orb = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 1), glow(0xc77dff));
-  orb.position.set(0, 6.3, 0);
-  body.add(orb);
-  root.add(bossShadow(1.9));
-  root.userData = { body, orb, eyes, eyeMat, mat };
-  return root;
-}
-
 // Rampage Bull: armoured four-legged charger; faces +Z.
 export function makeBull(look = {}) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
@@ -321,53 +234,299 @@ export function makeBull(look = {}) {
 }
 
 // ---------- level hazards ----------
-export function makeSaw() {
+// rolling cocoa pod or coconut sweeping across the road (userData.disc rolls around z)
+export function makeSaw(kind = 'pod') {
   const g = new THREE.Group();
   const disc = new THREE.Group();
-  const steel = new THREE.MeshLambertMaterial({ color: 0xc9ccd3 });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x3a3d44 });
-  const red = new THREE.MeshLambertMaterial({ color: 0xd83a2a });
-  const blade = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 0.85, 0.08, 24).rotateX(Math.PI / 2), steel);
-  disc.add(blade);
-  for (let i = 0; i < 12; i++) {
-    const t = new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.25, 4), steel);
-    const a = (i / 12) * Math.PI * 2;
-    t.position.set(Math.cos(a) * 0.92, Math.sin(a) * 0.92, 0);
-    t.rotation.z = a - Math.PI / 2;
-    disc.add(t);
+  if (kind === 'pod') {
+    const pod = new THREE.Mesh(new THREE.SphereGeometry(0.75, 14, 10).scale(1, 1, 1.5), new THREE.MeshLambertMaterial({ color: 0xe89a2a }));
+    disc.add(pod);
+    const ridge = new THREE.MeshLambertMaterial({ color: 0xb8661a });
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const r = new THREE.Mesh(new THREE.SphereGeometry(0.12, 6, 4).scale(1, 1, 9), ridge);
+      r.position.set(Math.cos(a) * 0.7, Math.sin(a) * 0.7, 0);
+      disc.add(r);
+    }
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.35, 6).rotateX(Math.PI / 2), new THREE.MeshLambertMaterial({ color: 0x5a3a1a }));
+    stem.position.z = 1.2;
+    disc.add(stem);
+  } else {
+    disc.add(new THREE.Mesh(new THREE.SphereGeometry(0.8, 14, 10), new THREE.MeshLambertMaterial({ color: 0x6b4a2a })));
+    const dot = new THREE.MeshLambertMaterial({ color: 0x2a1a0e });
+    for (let i = 0; i < 3; i++) {
+      const d = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 4), dot);
+      d.position.set(Math.cos(i * 2.1) * 0.3, Math.sin(i * 2.1) * 0.3, 0.75);
+      disc.add(d);
+    }
+    const hair = new THREE.MeshLambertMaterial({ color: 0x8a6a42 });
+    for (let i = 0; i < 10; i++) {
+      const h = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.3, 0.05), hair);
+      const a = (i / 10) * Math.PI * 2;
+      h.position.set(Math.cos(a) * 0.8, Math.sin(a) * 0.8, 0);
+      h.rotation.z = a;
+      disc.add(h);
+    }
   }
-  disc.add(new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.14, 12).rotateX(Math.PI / 2), red));
-  disc.position.y = 0.95;
+  disc.position.y = 0.85;
   g.add(disc);
-  g.add(new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), dark)); // carriage
   g.userData = { disc };
   return g;
 }
 
+// slingshot tower: wooden legs, platform and a big Y fork that turns towards the squad
 export function makeTurret() {
   const g = new THREE.Group();
-  const metal = new THREE.MeshLambertMaterial({ color: 0x4a4f5a });
-  const dark = new THREE.MeshLambertMaterial({ color: 0x2b2e35 });
-  const red = new THREE.MeshBasicMaterial({ color: 0xff3b2f });
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 0.6, 10), dark).translateY(0.3));
-  const head = new THREE.Group(); head.position.y = 1.1;
-  head.add(new THREE.Mesh(new THREE.SphereGeometry(0.7, 14, 10), metal));
-  const gun = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.14, 1.2, 8).rotateX(Math.PI / 2), dark);
-  gun.position.set(0, 0, 0.8);
-  head.add(gun);
-  const eye = new THREE.Mesh(new THREE.SphereGeometry(0.16, 8, 6), red); eye.position.set(0, 0.25, 0.6);
-  head.add(eye);
+  const wood = new THREE.MeshLambertMaterial({ color: 0x8a5a2e });
+  const dark = new THREE.MeshLambertMaterial({ color: 0x5a3a1e });
+  for (const [x, z] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 1.1, 6), dark);
+    leg.position.set(x, 0.55, z);
+    g.add(leg);
+  }
+  const plat = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.15, 1.6), wood);
+  plat.position.y = 1.1;
+  g.add(plat);
+  const head = new THREE.Group(); head.position.y = 1.2;
+  const fork = (x, rz) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.9, 0.14), wood); m.position.set(x, 0.75, 0.2); m.rotation.z = rz; return m; };
+  head.add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.5, 0.18), wood).translateY(0.25));
+  head.add(fork(-0.22, 0.35), fork(0.22, -0.35));
+  const band = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.05, 0.05), new THREE.MeshBasicMaterial({ color: 0xc8322a }));
+  band.position.set(0, 1.1, 0.2);
+  head.add(band);
+  const stone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.2), new THREE.MeshLambertMaterial({ color: 0x8a8580 }));
+  stone.position.set(0, 1.05, -0.1);
+  head.add(stone);
   g.add(head);
-  g.userData = { head, metal };
+  g.userData = { head, metal: wood };
   return g;
 }
 
+// rusty palm-oil / kerosene drum
 export function makeBarrel() {
   const g = new THREE.Group();
-  const red = new THREE.MeshLambertMaterial({ color: 0xd8312b });
+  const drum = new THREE.MeshLambertMaterial({ color: 0xc8501e });
+  const band = new THREE.MeshLambertMaterial({ color: 0x3a2a20 });
   const yellow = new THREE.MeshLambertMaterial({ color: 0xffcf2e });
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.95, 14), red).translateY(0.48));
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.2, 14), yellow).translateY(0.55));
-  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.05, 14), yellow).translateY(0.97));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.95, 14), drum).translateY(0.48));
+  for (const y of [0.22, 0.74]) g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.05, 14), band).translateY(y));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.39, 0.39, 0.16, 14), yellow).translateY(0.48));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.06, 8), band).translateY(0.98).translateX(0.2));
   return g;
+}
+
+// ---------- pickups: Akan gold weight (small boards) and a carved stool (big boards) ----------
+export function makeGoldWeight(big) {
+  const brass = 0xd4a63a, dark = 0x9a7420;
+  if (big) {
+    return mergeGeometries([
+      part(new THREE.BoxGeometry(0.7, 0.08, 0.36), brass, 0, 0.04, 0),
+      part(new THREE.CylinderGeometry(0.12, 0.16, 0.22, 8), dark, 0, 0.19, 0),
+      part(new THREE.BoxGeometry(0.16, 0.22, 0.26), brass, -0.22, 0.19, 0),
+      part(new THREE.BoxGeometry(0.16, 0.22, 0.26), brass, 0.22, 0.19, 0),
+      part(new THREE.CylinderGeometry(0.45, 0.45, 0.36, 12, 1, false, Math.PI * 0.75, Math.PI * 0.5), brass, 0, 0.42, 0, Math.PI / 2, 0, Math.PI / 2),
+    ].map((g) => (g.index ? g.toNonIndexed() : g)));
+  }
+  // small brass bird
+  return mergeGeometries([
+    part(new THREE.SphereGeometry(0.14, 8, 6), brass, 0, 0.16, 0),
+    part(new THREE.SphereGeometry(0.08, 8, 6), brass, 0, 0.3, 0.1),
+    part(new THREE.ConeGeometry(0.03, 0.08, 4), dark, 0, 0.3, 0.2, Math.PI / 2),
+    part(new THREE.BoxGeometry(0.06, 0.08, 0.18), dark, 0, 0.18, -0.16, -0.5),
+    part(new THREE.CylinderGeometry(0.05, 0.07, 0.06, 8), dark, 0, 0.03, 0),
+  ].map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+// ---------- Kente and Adinkra drawing for labels ----------
+export function kenteBand(ctx, x, y, w, h) {
+  ctx.save();
+  ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+  ctx.fillStyle = '#f2b705'; ctx.fillRect(x, y, w, h);
+  const blk = h * 1.3;
+  const cols = ['#1f7a3a', '#c8322a', '#1d1d1d', '#1f7a3a'];
+  for (let i = 0, bx = x; bx < x + w; i++, bx += blk) {
+    const c = cols[i % cols.length];
+    if (i % 2 === 0) { // block of thin stripes
+      for (let k = 0; k < 4; k++) { ctx.fillStyle = k % 2 ? c : '#f2b705'; ctx.fillRect(bx + (k * blk) / 4, y, blk / 4, h); }
+    } else { // checker block
+      ctx.fillStyle = c; ctx.fillRect(bx, y + h * 0.2, blk, h * 0.6);
+      ctx.fillStyle = '#f2b705'; ctx.fillRect(bx + blk * 0.35, y + h * 0.2, blk * 0.3, h * 0.6);
+    }
+  }
+  ctx.restore();
+}
+
+// Sankofa (heart form): "go back and get it" — used on bonus boards
+export function drawSankofa(ctx, cx, cy, size, color) {
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(size / 100, size / 100);
+  ctx.strokeStyle = color; ctx.lineWidth = 11; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(0, 42);
+  ctx.bezierCurveTo(-30, 18, -48, 0, -44, -24);
+  ctx.bezierCurveTo(-40, -44, -12, -46, -6, -26);
+  ctx.bezierCurveTo(-4, -16, -16, -12, -20, -20); // left curl
+  ctx.moveTo(0, 42);
+  ctx.bezierCurveTo(30, 18, 48, 0, 44, -24);
+  ctx.bezierCurveTo(40, -44, 12, -46, 6, -26);
+  ctx.bezierCurveTo(4, -16, 16, -12, 20, -20); // right curl
+  ctx.moveTo(0, 42); ctx.lineTo(0, 50);
+  ctx.moveTo(-12, 50); ctx.lineTo(12, 50);
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Dwennimmen (ram's horns): strength with humility — used on weapon crates
+export function drawDwennimmen(ctx, cx, cy, size, color) {
+  ctx.save();
+  ctx.translate(cx, cy); ctx.scale(size / 100, size / 100);
+  ctx.strokeStyle = color; ctx.lineWidth = 9; ctx.lineCap = 'round';
+  for (let q = 0; q < 4; q++) {
+    ctx.save();
+    ctx.rotate((q * Math.PI) / 2);
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.bezierCurveTo(0, -40, 40, -46, 40, -20);
+    ctx.bezierCurveTo(40, -6, 22, -6, 22, -18);
+    ctx.stroke();
+    ctx.restore();
+  }
+  ctx.strokeRect(-9, -9, 18, 18);
+  ctx.restore();
+}
+
+// ---------- folklore bosses ----------
+// Sasabonsam: tall hairy forest creature with long legs, hooked feet and leathery wings. Same pivots as the
+// old brute (legL/legR/armL/armR/head/body) so the stomp animation code works on it.
+export function makeSasabonsam(look = {}) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mk = partMaker(mat);
+  const fur = look.color ?? 0x3a2a22, furLight = 0x5a4232, wing = 0x7a2a22, horn = 0xe8dcc0;
+  const root = new THREE.Group();
+  const body = new THREE.Group(); root.add(body);
+  for (const sx of [-1, 1]) { // long legs with hooked feet
+    const leg = new THREE.Group(); leg.position.set(sx * 0.5, 2.6, 0);
+    leg.add(mk(new THREE.CylinderGeometry(0.2, 0.14, 1.5, 8), fur, 0, -0.75, 0));
+    leg.add(mk(new THREE.CylinderGeometry(0.13, 0.1, 1.2, 8), furLight, 0, -1.95, 0.15));
+    const hook = mk(new THREE.ConeGeometry(0.16, 0.7, 6), horn, 0, -2.45, 0.35);
+    hook.rotation.x = Math.PI / 2 + 0.6;
+    leg.add(hook);
+    const hook2 = mk(new THREE.ConeGeometry(0.1, 0.45, 6), horn, 0, -2.5, -0.2);
+    hook2.rotation.x = -Math.PI / 2 - 0.5;
+    leg.add(hook2);
+    body.add(leg);
+    if (sx < 0) root.userData.legL = leg; else root.userData.legR = leg;
+  }
+  const torso = mk(new THREE.CapsuleGeometry(0.75, 1.0, 6, 12), fur, 0, 3.6, 0);
+  torso.scale.set(1.1, 1, 0.85);
+  body.add(torso);
+  for (let i = 0; i < 8; i++) { // shaggy fur tufts
+    const t = mk(new THREE.ConeGeometry(0.22, 0.6, 5), furLight, Math.cos(i * 0.8) * 0.75, 3.0 + (i % 3) * 0.4, Math.sin(i * 0.8) * 0.6);
+    t.rotation.z = Math.cos(i * 0.8) * 1.6; t.rotation.x = Math.sin(i * 0.8) * 1.2;
+    body.add(t);
+  }
+  for (const sx of [-1, 1]) { // wings
+    const w = mk(new THREE.BoxGeometry(2.0, 1.4, 0.08), wing, sx * 1.6, 4.4, -0.5);
+    w.rotation.z = sx * 0.45; w.rotation.y = sx * 0.3;
+    body.add(w);
+    const bone = mk(new THREE.CylinderGeometry(0.06, 0.06, 2.2, 6), 0x2a1a14, sx * 1.6, 5.0, -0.48);
+    bone.rotation.z = sx * 1.1;
+    body.add(bone);
+  }
+  const head = new THREE.Group(); head.position.set(0, 5.0, 0.15);
+  head.add(mk(new THREE.SphereGeometry(0.55, 14, 10), fur, 0, 0, 0));
+  head.add(mk(new THREE.BoxGeometry(0.6, 0.25, 0.4), furLight, 0, -0.25, 0.35)); // snout
+  for (const sx of [-1, 1]) {
+    const h = mk(new THREE.ConeGeometry(0.1, 0.6, 6), horn, sx * 0.3, 0.55, -0.05);
+    h.rotation.z = -sx * 0.4;
+    head.add(h);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.09, 8, 6), new THREE.MeshBasicMaterial({ color: 0xff3020 }));
+    eye.position.set(sx * 0.2, 0.08, 0.48);
+    head.add(eye);
+    const tooth = mk(new THREE.ConeGeometry(0.05, 0.18, 4), horn, sx * 0.12, -0.42, 0.52);
+    tooth.rotation.x = Math.PI;
+    head.add(tooth);
+  }
+  body.add(head);
+  for (const sx of [-1, 1]) { // long arms with claws
+    const arm = new THREE.Group(); arm.position.set(sx * 0.95, 4.2, 0);
+    arm.add(mk(new THREE.CylinderGeometry(0.16, 0.12, 1.8, 8), fur, 0, -0.9, 0));
+    for (let k = -1; k <= 1; k++) {
+      const c = mk(new THREE.ConeGeometry(0.05, 0.35, 4), horn, k * 0.09, -1.95, 0.08);
+      c.rotation.x = Math.PI;
+      arm.add(c);
+    }
+    body.add(arm);
+    if (sx < 0) root.userData.armL = arm; else root.userData.armR = arm;
+  }
+  root.add(bossShadow(1.4));
+  Object.assign(root.userData, { body, head, mat });
+  return root;
+}
+
+// Kwaku Ananse: the trickster spider of Akan stories, with a kente-patterned back
+export function makeAnanse(look = {}) {
+  const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  const mk = partMaker(mat);
+  const shell = look.color ?? 0x3a2a1e, legC = 0x2a1e16;
+  const root = new THREE.Group();
+  const body = new THREE.Group(); body.position.y = 1.6; root.add(body);
+  const abdomen = mk(new THREE.SphereGeometry(1.4, 16, 12), shell, 0, 0.4, -1.3);
+  abdomen.scale.set(1, 0.85, 1.15);
+  body.add(abdomen);
+  const kc = [0xf2b705, 0x1f7a3a, 0xc8322a, 0xf2b705];
+  kc.forEach((c, i) => { // kente stripes on the back
+    const band = mk(new THREE.TorusGeometry(1.25 - Math.abs(i - 1.5) * 0.12, 0.09, 6, 20), c, 0, 0.45, -1.9 + i * 0.4);
+    band.scale.set(1, 0.85, 1);
+    body.add(band);
+  });
+  body.add(mk(new THREE.SphereGeometry(0.85, 14, 10), shell, 0, 0.3, 0.55)); // head / thorax
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd23a });
+  const eyes = [];
+  for (const [x, y, r] of [[-0.3, 0.6, 0.14], [0.3, 0.6, 0.14], [-0.15, 0.8, 0.09], [0.15, 0.8, 0.09]]) {
+    const e = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), eyeMat);
+    e.position.set(x, y, 1.25);
+    body.add(e); eyes.push(e);
+  }
+  for (const sx of [-1, 1]) { // fangs
+    const f = mk(new THREE.ConeGeometry(0.08, 0.35, 5), 0xe8dcc0, sx * 0.18, 0.0, 1.3);
+    f.rotation.x = Math.PI - 0.3;
+    body.add(f);
+  }
+  const legs = [];
+  for (let i = 0; i < 8; i++) {
+    const sx = i < 4 ? -1 : 1, k = i % 4;
+    const leg = new THREE.Group();
+    leg.position.set(sx * 0.6, 0.3, 0.9 - k * 0.45);
+    const upper = mk(new THREE.CylinderGeometry(0.09, 0.11, 1.6, 6), legC, 0, 0.8, 0);
+    const knee = new THREE.Group(); knee.position.y = 1.6;
+    knee.add(mk(new THREE.CylinderGeometry(0.06, 0.09, 2.2, 6), legC, 0, -1.1, 0));
+    const hip = new THREE.Group();
+    hip.add(upper, knee);
+    hip.rotation.z = -sx * 0.9;
+    knee.rotation.z = sx * 2.0;
+    leg.add(hip);
+    leg.rotation.y = sx * (0.5 - k * 0.33) * 1.1 + (sx < 0 ? 0 : 0);
+    body.add(leg);
+    legs.push({ leg, hip, knee, sx, k });
+  }
+  root.add(bossShadow(2.4));
+  root.userData = { body, legs, eyes, eyeMat, mat };
+  return root;
+}
+
+// small spiderling summoned by Ananse; faces +Z
+export function makeSpiderlingGeometry() {
+  const parts = [
+    part(new THREE.SphereGeometry(0.22, 8, 6), 0x2a1e16, 0, 0.28, -0.12),
+    part(new THREE.SphereGeometry(0.15, 8, 6), 0x3a2a1e, 0, 0.26, 0.15),
+    part(new THREE.BoxGeometry(0.22, 0.04, 0.06), 0xf2b705, 0, 0.43, -0.12),
+    part(new THREE.SphereGeometry(0.04, 6, 4), 0xffd23a, -0.06, 0.32, 0.28),
+    part(new THREE.SphereGeometry(0.04, 6, 4), 0xffd23a, 0.06, 0.32, 0.28),
+  ];
+  for (let i = 0; i < 8; i++) {
+    const sx = i < 4 ? -1 : 1, k = i % 4;
+    parts.push(part(new THREE.BoxGeometry(0.42, 0.035, 0.035), 0x1a120c, sx * 0.25, 0.2, 0.15 - k * 0.12, 0, sx * (0.6 - k * 0.4), sx * -0.5));
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }

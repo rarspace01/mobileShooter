@@ -14,18 +14,26 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
 - Graphics button (top right): **AUTO** starts in high quality and drops to low by itself if the frame rate stays
   below ~35 fps; **HIGH** / **LOW** force a mode. Low renders at reduced resolution, draws fewer troopers, bullets,
   particles and scenery (the real squad size and damage are unchanged).
-- Blue gates (`+N`, `xN`) grow the squad, red ones (`-N`, `÷N`) shrink it.
-- Lane sections: each lane is closed by a barrier with HP. Walking into a barrier that is still standing
-  costs `HP / 5` troopers, so shoot it down first. Yellow crates are big rewards behind tough barriers,
-  blue `+1` boards are cheap, the middle lane holds a horde with an `x2` at the end.
+- The game is set in Ghana. Levels take place in **Accra** (painted shopfronts, trotros), **Kumasi market**
+  (stalls under umbrellas), the **northern savanna** (baobabs, Sudano-Sahelian mud buildings), **Kakum forest**
+  (rainforest, canopy walkways) and **the coast** (palms, fishing canoes, the sea).
+- Blue Kente gates (`+N`, `xN`) grow the squad, red ones (`-N`, `÷N`) shrink it.
+- Lane sections: each lane is closed by a barrier with HP (a sign in front of a broken-down trotro or a market
+  stall). Walking into a barrier that is still standing costs `HP / 5` troopers, so shoot it down first.
+  Bonus boards (with a Sankofa symbol and a carved stool on top) are big rewards behind tough barriers,
+  `+1` boards with a brass gold weight are cheap, the middle lane holds a horde with an `x2` at the end.
+- Weapons come from cocoa crates (marked with the Dwennimmen symbol): **Slingshot** → **Pure Water**
+  (water sachets) ×1.6 → **Cocoa Cannon** ×2.4 → **Kente Beam** ×3.3 fire rate.
 - Some gates have a twist: **SHOOT ▲** gates go up by one for every few hits (a `-N` turns into a `+`),
   and rotating gates swap their values every couple of seconds.
-- Obstacles unlock over the first levels: **saw blades** sliding across the road, **spike traps** that
-  flash orange before popping up (one lane always stays safe), **turrets** that shoot at the squad until
-  destroyed, and **explosive barrels** in the hordes that blow up nearby enemies (and troopers) when shot.
+- Obstacles unlock over the first levels: **rolling cocoa pods and coconuts** sweeping across the road,
+  **bamboo spike traps** that flash orange before popping up (one lane always stays safe), **slingshot towers**
+  that shoot stones at the squad until destroyed, and **palm-oil drums** in the hordes that blow up nearby
+  enemies (and troopers) when shot.
 - Kill the boss to finish the level. Four bosses, each with its own attack, always marked on the ground first:
-  **The Brute** (ground slam), **Iron Tank** (strafes and shells you, two at a time when damaged),
-  **Warlock Totem** (summons minions, calls lightning) and **Rampage Bull** (marks a lane and charges down it).
+  **Sasabonsam** (the forest creature of Akan legend: drops from the trees, stomps shockwaves with one safe gap,
+  throws rocks), **Iron Tank** (strafes and shells you), **Kwaku Ananse** (the trickster spider: webs that slow
+  the squad down, swarms of spiderlings) and **Rampage Bull** (marks a lane and charges down it).
   Below 40% HP every boss attacks faster. Progress is saved on the device.
 - Big squads stack: once there are more troopers than can be drawn, 10 blue become 1 green, 10 green 1 yellow
   and 10 yellow 1 red. Higher ranks march in front; the count is unchanged.
