@@ -10,6 +10,7 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
 - Enter / Space or controller Ⓐ / Start presses the menu buttons; M or controller View toggles sound.
 - ⏸ (top right), Esc / P or controller Start pauses: resume, restart the level, sound, graphics or back to the main menu.
   The game also pauses by itself when the app goes to the background.
+- **RESET PROGRESS** (start screen and pause menu, tap twice) deletes the saved level and settings.
 - Graphics button (top right): **AUTO** starts in high quality and drops to low by itself if the frame rate stays
   below ~35 fps; **HIGH** / **LOW** force a mode. Low renders at reduced resolution, draws fewer troopers, bullets,
   particles and scenery (the real squad size and damage are unchanged).

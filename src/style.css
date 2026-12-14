@@ -65,6 +65,12 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #e9dcc4; t
 .btn2 { font-size: 20px; background: linear-gradient(#5c7bd6, #3a56a8); box-shadow: 0 6px 0 #22356e; -webkit-text-stroke: 1px #142250; }
 .btn2:active { box-shadow: 0 2px 0 #22356e; }
 .menu .btn2 { font-size: 19px; }
+.btn3 { background: linear-gradient(#e0564a, #b52a20); box-shadow: 0 6px 0 #6e1812; -webkit-text-stroke: 1px #4a0c08; }
+.btn3:active { box-shadow: 0 2px 0 #6e1812; }
+.menu .btn3 { font-size: 17px; }
+.link-btn { pointer-events: auto; margin-top: 22px; border: none; background: none; color: rgba(255,255,255,.8);
+  font: 900 13px "Arial Black", Arial, sans-serif; text-decoration: underline; padding: 6px 10px; }
+.reset-btn.confirm { color: #fff; background: #c8322a; text-decoration: none; border-radius: 10px; }
 .btn:focus { outline: none; }
 .btn.sel, .btn:focus-visible { outline: 4px solid #fff; outline-offset: 3px; }
 

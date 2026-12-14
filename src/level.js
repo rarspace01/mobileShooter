@@ -212,7 +212,7 @@ export function buildLevel(L) {
   }[kind];
   const hpMul = { brute: 1, tank: 0.9, totem: 0.85, bull: 0.9 }[kind];
   d.boss = {
-    kind, z, hp: Math.round((700 + L * 950) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
+    kind, z, hp: Math.round((700 + L * 950) * (1 + Math.max(0, L - 2) * 0.1) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
     color: L <= 4 ? looks[0] : pick(looks), scale: 1.05 + r() * 0.3, speed: 1.8 + r() * 1.0,
   };
   d.end = z - 10;
