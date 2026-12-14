@@ -19,6 +19,7 @@ const MAX_BULLETS = 500;
 const MAX_PARTICLES = 900;
 const HP_PER_SOLDIER = 5; // walking into a barrier costs ceil(hp / this) troopers
 const ENEMY_SPEED = 3;
+const OPEN_ROAD_MAX_HALF_WIDTH = 2.6;
 
 // ---------------- renderer / scene ----------------
 const app = document.getElementById('app');
@@ -383,7 +384,9 @@ function laneBounds() {
 function rebuildFormation() {
   const V = Math.min(G.count, MAX_VISIBLE_SOLDIERS);
   const [a, b] = laneBounds();
-  const maxHalf = (b - a) / 2 - 0.3;
+  // In a lane the squad fills the lane; on the open road it is capped narrower than the road so a big
+  // squad can still steer into either outer lane (it grows deeper instead of wider).
+  const maxHalf = G.squad.laneIdx >= 0 ? (b - a) / 2 - 0.3 : OPEN_ROAD_MAX_HALF_WIDTH;
   const R = 0.27 * Math.sqrt(Math.max(V, 1)) + 0.15;
   const sx = R > maxHalf ? maxHalf / R : 1;
   const sz = 1 / sx;
