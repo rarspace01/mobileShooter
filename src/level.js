@@ -31,8 +31,11 @@ export const THEMES = [
   { name: 'coast', title: 'THE COAST', sky: 0xc6e6f2, ground: 0xefd9a8, road: 0x8f8c88 },
 ];
 
-export function buildLevel(L) {
-  const r = mulberry32(L * 7919 + 17);
+// level: the level number (place, boss order, layout seed). D: difficulty (float, see difficultyFor in main.js);
+// enemy counts, HP and which obstacles appear scale with D, so a weaker player gets an easier level.
+export function buildLevel(level, D = level) {
+  const L = Math.max(1, Math.round(D)); // whole-number difficulty for counts and unlocks
+  const r = mulberry32(level * 7919 + 17);
   const ri = (a, b) => a + Math.floor(r() * (b - a + 1));
   const pick = (arr) => arr[Math.floor(r() * arr.length)];
   const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
@@ -40,7 +43,7 @@ export function buildLevel(L) {
   const d = {
     start: 2 + L, gates: [], hordes: [], lanes: [], pickups: [], barriers: [], boss: null,
     saws: [], spikes: [], turrets: [], barrels: [],
-    theme: L === 1 ? 0 : (L - 1 + ri(0, THEMES.length - 1)) % THEMES.length,
+    theme: level === 1 ? 0 : (level - 1 + ri(0, THEMES.length - 1)) % THEMES.length,
   };
   let z = -22;
   let weaponTier = 1; // next weapon handed out in this level
@@ -65,7 +68,7 @@ export function buildLevel(L) {
     const gate = { z, options: shuffle(opts) };
     // variants: shoot the gate to raise its +/- values, or options that keep swapping places
     if (!firstGate && L >= 2 && r() < 0.3 && opts.some((o) => o.op === '+' || o.op === '-')) gate.grow = true;
-    else if (!firstGate && L >= 3 && r() < 0.3) gate.cycle = true;
+    else if (!firstGate && L >= 5 && r() < 0.3) gate.cycle = true; // rotating gates only once the player is doing well
     d.gates.push(gate);
     firstGate = false;
     z -= 20;
@@ -200,12 +203,12 @@ export function buildLevel(L) {
 
   // boss: levels 1-4 introduce each type once, afterwards every block of 4 levels has all 4 in random order
   let kind;
-  if (L <= 4) kind = BOSS_KINDS[L - 1];
+  if (level <= 4) kind = BOSS_KINDS[level - 1];
   else {
-    const rc = mulberry32(Math.floor((L - 1) / 4) * 31 + 7);
+    const rc = mulberry32(Math.floor((level - 1) / 4) * 31 + 7);
     const order = BOSS_KINDS.slice();
     for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rc() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    kind = order[(L - 1) % 4];
+    kind = order[(level - 1) % 4];
   }
   const looks = {
     sasabonsam: [0x3a2a22, 0x2a2a2e, 0x4a3020],
@@ -215,8 +218,8 @@ export function buildLevel(L) {
   }[kind];
   const hpMul = { sasabonsam: 1, tank: 0.9, ananse: 0.85, bull: 0.9 }[kind];
   d.boss = {
-    kind, z, hp: Math.round((700 + L * 950) * (1 + Math.max(0, L - 2) * 0.1) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
-    color: L <= 4 ? looks[0] : pick(looks), scale: 1.05 + r() * 0.3, speed: 1.8 + r() * 1.0,
+    kind, z, hp: Math.round((700 + D * 950) * (1 + Math.max(0, D - 2) * 0.1) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
+    color: level <= 4 ? looks[0] : pick(looks), scale: 1.05 + r() * 0.3, speed: 1.8 + r() * 1.0,
   };
   d.end = z - 10;
   return d;

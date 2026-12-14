@@ -36,6 +36,10 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
   throws rocks), **Iron Tank** (strafes and shells you), **Kwaku Ananse** (the trickster spider: webs that slow
   the squad down, swarms of spiderlings) and **Rampage Bull** (marks a lane and charges down it).
   Below 40% HP every boss attacks faster. Progress is saved on the device.
+- Difficulty adapts to the player: it grows slowly from level to level and is scaled by a hidden skill rating.
+  Winning with most of your troopers still alive makes the next levels a bit harder; losing makes them easier
+  (fewer and weaker enemies, slower bosses that mark their attacks longer and hit softer). Rotating gates only
+  appear once the difficulty is high enough. **RESET PROGRESS** also resets the rating.
 - Big squads stack: once there are more troopers than can be drawn, 10 blue become 1 green, 10 green 1 yellow
   and 10 yellow 1 red. Higher ranks march in front; the count is unchanged.
 

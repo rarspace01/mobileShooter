@@ -387,12 +387,23 @@ const sceneryMat = new THREE.MeshLambertMaterial({ vertexColors: true });
 const barrierGeos = { bus: [trotro(0xf4f0e6, 0x2f6fe0), trotro(0xf2c418, 0x2f8a3a)], stall: [stall(0xd8312b, 0x2f6fe0)], goods: [goodsStack()] };
 const goldWeightGeos = [makeGoldWeight(false), makeGoldWeight(true)];
 
+// ---------------- adaptive difficulty ----------------
+// Difficulty grows slowly with the level and is scaled by a hidden skill rating (0.5 - 1.8, starts at 1)
+// that rises when the player wins with many troopers left and drops after a defeat.
+let skill = Math.min(1.8, Math.max(0.5, parseFloat(localStorage.getItem('skill')) || 1));
+function difficultyFor(L) { return Math.max(0.6, (1 + (L - 1) * 0.65) * skill); }
+function adjustSkill(delta) {
+  skill = Math.min(1.8, Math.max(0.5, skill + delta));
+  localStorage.setItem('skill', skill.toFixed(3));
+}
+
 function newGame(L) {
   clearLevel();
   squadWeb.visible = false;
-  const d = buildLevel(L);
+  const D = difficultyFor(L);
+  const d = buildLevel(L, D);
   G = {
-    L, d,
+    L, D, d, peak: d.start,
     count: d.start,
     squad: { x: 0, z: 0, tx: 0, rx: 0.5, rz: 0.5, laneIdx: -1 },
     soldiers: [],
@@ -454,7 +465,7 @@ function newGame(L) {
       const brute = kind === 2, tough = kind === 1;
       G.enemies.push({
         x, z,
-        hp: brute ? 25 + L * 10 : tough ? 4 : 1,
+        hp: brute ? Math.round(25 + D * 10) : tough ? 4 : 1,
         kind, tough: kind > 0,
         s: brute ? 2.3 : tough ? 1.45 : 1,
         cost: brute ? 8 : tough ? 3 : 1,
@@ -788,6 +799,8 @@ function update(dt) {
     if (!bf[k] && sq.z - ln.z0 < 26) { bf[k] = 1; banner('CHOOSE YOUR LANE'); }
   }
 
+  if (G.count > G.peak) G.peak = G.count;
+
   // --- soldiers ---
   const follow = Math.min(1, dt * 9);
   for (let i = 0; i < G.soldiers.length; i++) {
@@ -999,7 +1012,7 @@ function update(dt) {
         if (sd.g.op !== '+' && sd.g.op !== '-') break;
         dead = true;
         sd.dmg += b.d;
-        const need = Math.max(4 + G.L * 1.5, G.count * 0.4);
+        const need = Math.max(4 + G.D * 1.5, G.count * 0.4);
         while (sd.dmg >= need) {
           sd.dmg -= need;
           if (sd.g.op === '+') sd.g.v++;
@@ -1142,6 +1155,9 @@ function win() {
   hud.pause.classList.add('hidden');
   sfx.win();
   const survivors = G.count;
+  // how well did it go? survivors compared with the biggest the squad got in this level
+  const kept = survivors / Math.max(1, G.peak);
+  adjustSkill(kept >= 0.6 ? 0.08 : kept >= 0.3 ? 0.03 : -0.04);
   level++;
   localStorage.setItem('level', String(level));
   setTimeout(() => {
@@ -1159,8 +1175,9 @@ function lose() {
   soldierMeshes.forEach((m) => { m.count = 0; });
   sfx.lose();
   const pct = Math.round(Math.min(100, (-G.squad.z / G.lengthZ) * 100));
+  adjustSkill(pct < 50 ? -0.15 : -0.1); // the next try is a bit easier
   setTimeout(() => {
-    hud.loseText.textContent = `You made it ${pct}% of the way`;
+    hud.loseText.textContent = `You made it ${pct}% of the way. The next try will be a bit easier.`;
     show(hud.lose);
   }, 900);
 }
@@ -1359,4 +1376,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && (location.protocol =
 }
 
 // expose for debugging / automated checks
-window.__game = { get G() { return G; }, hazards, setWeapon: (w) => setWeapon(w, true), get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };
+window.__game = { get G() { return G; }, hazards, get skill() { return skill; }, set skill(v) { skill = v; }, setWeapon: (w) => setWeapon(w, true), get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };
