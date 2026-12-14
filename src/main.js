@@ -1058,5 +1058,11 @@ function updateIdle() {
 
 requestAnimationFrame(frame);
 
+// Offline support for the web version only (not inside the Android/iOS app shell or the Windows app).
+if (import.meta.env.PROD && 'serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost') &&
+    !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
+}
+
 // expose for debugging / automated checks
 window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n) };
