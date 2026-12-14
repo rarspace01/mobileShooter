@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import {
-  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, RANKS, makeSpiderlingGeometry, makeGoldWeight,
+  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, RANKS, makeSpiderlingGeometry, makeGoldWeight, makeCockroachGeometry,
   kenteBand, drawSankofa, drawDwennimmen,
   makeLabel, roundRect, outlinedText, hazardStripes,
 } from './models.js';
@@ -134,6 +134,7 @@ function drawSoldiers(bobFn) {
 }
 const enemyMesh = makeInstanced(makeEnemyGeometry(), MAX_ENEMIES);
 const spiderMesh = makeInstanced(makeSpiderlingGeometry(), 400);
+const roachMesh = makeInstanced(makeCockroachGeometry(), 200);
 const bulletGeos = WEAPONS.map((w) => makeBulletGeometry(w.shape));
 const bulletMesh = makeInstanced(bulletGeos[0], MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
 const KENTE_COLORS = [[1.0, 0.75, 0.05], [0.15, 0.6, 0.25], [0.85, 0.2, 0.15]];
@@ -149,7 +150,7 @@ function setInst(mesh, i, x, y, z, s, rotY = 0, sy = s) {
 }
 // draws the horde (grunts) and Ananse's spiderlings; returns nothing, sets both meshes
 function drawEnemies(sq, time, dt, animate) {
-  let ei = 0, si = 0;
+  let ei = 0, si = 0, ri = 0;
   for (let i = 0; i < G.enemies.length; i++) {
     const e = G.enemies[i];
     if (e.z < sq.z - Q.enemyDrawDist) continue;
@@ -161,20 +162,28 @@ function drawEnemies(sq, time, dt, animate) {
       si++;
       continue;
     }
-    setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
+    if (e.kind === 2) { // giant cockroach scuttling along the road
+      if (ri >= 200) continue;
+      setInst(roachMesh, ri, e.x, 0, e.z, e.s * 0.75, animate ? Math.sin(time * 14 + e.ph) * 0.08 : 0);
+      if (animate && e.flash > 0) { e.flash -= dt; setCol(roachMesh, ri, 3, 3, 3); } else setCol(roachMesh, ri, 1, 1, 1);
+      ri++;
+      continue;
+    }
+    // mosquitoes hover and wobble; the swarm buzzes even before it moves
+    const hover = Math.sin(time * 6 + e.ph * 3) * 0.12 + Math.sin(time * 37 + e.ph) * 0.03;
+    setInst(enemyMesh, ei, e.x + Math.sin(time * 3 + e.ph) * 0.05, hover + bob, e.z, e.s * 1.25, Math.sin(time * 2 + e.ph) * 0.35);
     if (animate && e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
     else enemyTint(ei, e);
     ei++;
   }
-  for (const [m, n] of [[enemyMesh, ei], [spiderMesh, si]]) {
+  for (const [m, n] of [[enemyMesh, ei], [spiderMesh, si], [roachMesh, ri]]) {
     m.count = n;
     m.instanceMatrix.needsUpdate = true;
     m.instanceColor.needsUpdate = true;
   }
 }
 function enemyTint(i, e) {
-  if (e.kind === 2) setCol(enemyMesh, i, 0.5, 0.42, 0.4);
-  else if (e.kind === 1) setCol(enemyMesh, i, 0.55, 0.5, 0.9);
+  if (e.kind === 1) setCol(enemyMesh, i, 1.9, 1.3, 0.75); // tsetse fly: bigger and brown
   else setCol(enemyMesh, i, 1, 1, 1);
 }
 function setCol(mesh, i, r, g, b) {
@@ -866,7 +875,7 @@ function update(dt) {
     const dz = sq.z - e.z;
     if (!e.active && dz < 32) {
       e.active = true;
-      if (!e.lane && !bf['horde' + Math.round(e.z / 50)]) { bf['horde' + Math.round(e.z / 50)] = 1; banner('BREAK THE HORDE!'); }
+      if (!e.lane && !bf['horde' + Math.round(e.z / 50)]) { bf['horde' + Math.round(e.z / 50)] = 1; banner('SWAT THE SWARM!'); }
     }
     if (e.active) {
       liveNear++;
@@ -879,7 +888,7 @@ function update(dt) {
       // contact with squad
       const ex = (e.x - sq.x) / (sq.rx + 0.2), ez = (e.z - sq.z) / (sq.rz + 0.2);
       if (ex * ex + ez * ez < 1 && (sq.laneIdx < 0 || !e.lane || sq.laneIdx === 1)) {
-        burst(e.x, 0.5, e.z, 5, 0.9, 0.15, 0.1);
+        burst(e.x, 0.6, e.z, 5, 0.25, 0.25, 0.28);
         G.enemies[i] = G.enemies[G.enemies.length - 1];
         G.enemies.pop();
         killSoldiers(e.cost, e.x, e.z);
@@ -972,7 +981,7 @@ function update(dt) {
             e.flash = 0.08;
             if (e.hp <= 0.001) {
               e.hp = 0;
-              burst(e.x, 0.5, e.z, 4, 0.9, 0.15, 0.1);
+              burst(e.x, 0.6, e.z, 4, 0.25, 0.25, 0.28); // swatted
             }
             if (b.d <= 0.001) { dead = true; break; }
           }
