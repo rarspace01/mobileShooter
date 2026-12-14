@@ -49,9 +49,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #e9dcc4; t
 .panel { text-align: center; color: #fff; padding: 24px; max-width: 420px; width: 90%; }
 .panel h1 { font-size: clamp(52px, 17vw, 84px); line-height: .9; -webkit-text-stroke: 3px #1b2440; text-shadow: 0 6px 0 #1b2440; }
 .panel h1 span { color: #ff4b3a; }
-.akwaaba { display: inline-block; margin-bottom: 8px; padding: 2px 14px; border-radius: 10px; font-size: clamp(18px, 5vw, 28px);
-  color: #fff; -webkit-text-stroke: 1px #1b2440; text-shadow: 0 3px 0 #1b2440;
-  background: repeating-linear-gradient(90deg, #f2b705 0 14px, #1f7a3a 14px 20px, #f2b705 20px 26px, #c8322a 26px 32px); }
+.akwaaba { display: inline-block; margin-bottom: 8px; padding: 3px 16px; border-radius: 12px; font-size: clamp(18px, 5vw, 28px);
+  letter-spacing: .06em; color: #ffd23f; text-shadow: 0 2px 0 #000;
+  border: 4px solid transparent; /* plain dark badge with a Kente-striped border, so the word stays readable */
+  background: linear-gradient(#1b2440, #1b2440) padding-box,
+    repeating-linear-gradient(90deg, #f2b705 0 14px, #1f7a3a 14px 20px, #f2b705 20px 26px, #c8322a 26px 32px) border-box; }
 .twi { margin-top: -4px; font-family: system-ui, sans-serif; font-weight: 700; font-size: 15px; opacity: .85; }
 .panel h2 { font-size: clamp(40px, 12vw, 64px); -webkit-text-stroke: 2.5px #1b2440; text-shadow: 0 5px 0 #1b2440; }
 .panel h2.good { color: #6ff07f; }

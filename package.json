@@ -23,12 +23,12 @@
     "three": "^0.187.0",
     "vite": "^8.4.2"
   },
-  "description": "Horde Lanes - lane shooter",
-  "author": "Horde Lanes",
+  "description": "Swarm Lanes - lane shooter",
+  "author": "Swarm Lanes",
   "main": "electron/main.cjs",
   "build": {
     "appId": "com.hordelanes.game",
-    "productName": "Horde Lanes",
+    "productName": "Swarm Lanes",
     "directories": {
       "output": "release"
     },
@@ -56,11 +56,11 @@
       ]
     },
     "nsis": {
-      "artifactName": "HordeLanes-Setup.${ext}",
+      "artifactName": "SwarmLanes-Setup.${ext}",
       "oneClick": true
     },
     "portable": {
-      "artifactName": "HordeLanes-Portable-${arch}.${ext}"
+      "artifactName": "SwarmLanes-Portable-${arch}.${ext}"
     },
     "linux": {
       "target": [
@@ -81,15 +81,15 @@
       ],
       "category": "Game",
       "executableName": "horde-lanes",
-      "maintainer": "Horde Lanes",
+      "maintainer": "Swarm Lanes",
       "synopsis": "Lane shooter: steer your squad, break the horde, beat the boss",
       "syncDesktopName": true
     },
     "appImage": {
-      "artifactName": "HordeLanes-${arch}.${ext}"
+      "artifactName": "SwarmLanes-${arch}.${ext}"
     },
     "deb": {
-      "artifactName": "HordeLanes_${arch}.${ext}"
+      "artifactName": "SwarmLanes_${arch}.${ext}"
     }
   },
   "allowScripts": {
