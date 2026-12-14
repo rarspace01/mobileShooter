@@ -21,10 +21,23 @@ const MAX_PARTICLES = 900;
 const HP_PER_SOLDIER = 5; // walking into a barrier costs ceil(hp / this) troopers
 const ENEMY_SPEED = 3;
 
+// ---------------- graphics quality ----------------
+// 'auto' starts on high and drops to low once if the frame rate stays poor (e.g. Raspberry Pi, old phones).
+const QUALITY_MODES = ['auto', 'high', 'low'];
+let qualityMode = QUALITY_MODES.includes(localStorage.getItem('quality')) ? localStorage.getItem('quality') : 'auto';
+let lowQ = qualityMode === 'low';
+const Q = {
+  get visibleSoldiers() { return lowQ ? 80 : MAX_VISIBLE_SOLDIERS; },
+  get enemyDrawDist() { return lowQ ? 75 : 130; },
+  get shooterScale() { return lowQ ? 0.5 : 1; },
+  get particleScale() { return lowQ ? 0.4 : 1; },
+  get pixelRatio() { return lowQ ? Math.min(window.devicePixelRatio, 1) * 0.75 : Math.min(window.devicePixelRatio, 1.75); },
+};
+
 // ---------------- renderer / scene ----------------
 const app = document.getElementById('app');
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+renderer.setPixelRatio(Q.pixelRatio);
 renderer.setSize(window.innerWidth, window.innerHeight);
 app.appendChild(renderer.domElement);
 
@@ -164,7 +177,7 @@ const hud = {
   bossBar: $('boss-bar'), bossFill: $('boss-fill'), bossHp: $('boss-hp'),
   start: $('screen-start'), win: $('screen-win'), lose: $('screen-lose'),
   floats: $('floats'), mute: $('mute'), winText: $('win-text'), loseText: $('lose-text'),
-  startLevel: $('start-level'), weapon: $('weapon'),
+  startLevel: $('start-level'), weapon: $('weapon'), quality: $('quality'),
 };
 const sfx = new Sfx();
 hud.mute.textContent = sfx.muted ? '🔇' : '🔊';
@@ -464,7 +477,7 @@ const FORMATION_SPACING = 0.34;
 const FORMATION_MAX_COLS = Math.floor((LANES[0][1] - LANES[0][0] - 0.8) / FORMATION_SPACING) + 1; // 10 for 4-wide lanes
 
 function rebuildFormation() {
-  const V = Math.min(G.count, MAX_VISIBLE_SOLDIERS);
+  const V = Math.min(G.count, Q.visibleSoldiers);
   const sp = FORMATION_SPACING;
   const cols = Math.max(1, Math.min(FORMATION_MAX_COLS, Math.round(Math.sqrt(V) * 1.1)));
   const rows = Math.max(1, Math.ceil(V / cols));
@@ -522,6 +535,7 @@ function killSoldiers(n, x, z) {
 
 // ---------------- particles ----------------
 function burst(x, y, z, n, r, g, b, speed = 4) {
+  n = lowQ ? Math.ceil(n * Q.particleScale) : n;
   for (let i = 0; i < n; i++) {
     if (G.particles.length >= MAX_PARTICLES) G.particles.shift();
     G.particles.push({
@@ -762,7 +776,7 @@ function update(dt) {
     while (G.fireAcc >= step) {
       G.fireAcc -= step;
       const wpn = WEAPONS[G.weapon];
-      const shooters = Math.min(G.soldiers.length, Math.round(14 * wpn.rate));
+      const shooters = Math.min(G.soldiers.length, Math.max(1, Math.round(14 * wpn.rate * Q.shooterScale)));
       const dmg = (G.count * DPS_PER_SOLDIER * wpn.rate * step) / Math.max(1, shooters);
       for (let k = 0; k < shooters; k++) {
         if (G.bullets.length >= MAX_BULLETS) break;
@@ -843,7 +857,7 @@ function update(dt) {
   }
   for (let i = 0; i < G.enemies.length; i++) {
     const e = G.enemies[i];
-    if (e.z < sq.z - 130) continue;
+    if (e.z < sq.z - Q.enemyDrawDist) continue;
     const bob = e.active ? Math.abs(Math.sin(time * 10 + e.ph)) * 0.07 : 0;
     setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
     if (e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
@@ -967,6 +981,39 @@ function lose() {
   }, 900);
 }
 
+function applyQuality() {
+  renderer.setPixelRatio(Q.pixelRatio);
+  resize();
+  scene.fog.near = lowQ ? 35 : 45;
+  scene.fog.far = lowQ ? 80 : 120;
+  camera.far = lowQ ? 120 : 220;
+  camera.updateProjectionMatrix();
+  worldRefs.ruin.visible = !lowQ;
+  if (G) rebuildFormation();
+  hud.quality.textContent = { auto: lowQ ? 'AUTO·LOW' : 'AUTO', high: 'HIGH', low: 'LOW' }[qualityMode];
+}
+function setQualityMode(mode) {
+  qualityMode = mode;
+  localStorage.setItem('quality', mode);
+  lowQ = mode === 'low';
+  perf.frames = 0; perf.slow = 0;
+  applyQuality();
+}
+// auto mode: watch the frame time while playing; ~3 s of < ~35 fps switches to low quality
+const perf = { frames: 0, slow: 0, avg: 1 / 60 };
+function autoQuality(rawDt) {
+  if (qualityMode !== 'auto' || lowQ || state !== 'play' || document.hidden) return;
+  perf.avg += (rawDt - perf.avg) * 0.05;
+  perf.frames += rawDt; // seconds of play observed
+  if (perf.frames < 1.5) return; // ignore the start of a level (shader compile, GC)
+  perf.slow = perf.avg > 1 / 35 ? perf.slow + rawDt : 0;
+  if (perf.slow > 3) {
+    lowQ = true;
+    applyQuality();
+    banner('LOW QUALITY MODE');
+  }
+}
+
 $('btn-play').addEventListener('click', startGame);
 $('btn-next').addEventListener('click', startGame);
 $('btn-retry').addEventListener('click', startGame);
@@ -974,7 +1021,12 @@ hud.mute.addEventListener('click', (e) => {
   e.stopPropagation();
   hud.mute.textContent = sfx.toggle() ? '🔇' : '🔊';
 });
+hud.quality.addEventListener('click', (e) => {
+  e.stopPropagation();
+  setQualityMode(QUALITY_MODES[(QUALITY_MODES.indexOf(qualityMode) + 1) % QUALITY_MODES.length]);
+});
 hud.startLevel.textContent = `LEVEL ${level}`;
+applyQuality();
 
 // ---------------- main loop ----------------
 newGame(level); // show the level behind the menu
@@ -986,7 +1038,9 @@ document.addEventListener('visibilitychange', () => { paused = document.hidden; 
 function frame(now) {
   requestAnimationFrame(frame);
   if (paused) return;
-  const dt = Math.min(0.05, (now - last) / 1000) * timeScale;
+  const rawDt = (now - last) / 1000;
+  autoQuality(rawDt);
+  const dt = Math.min(0.05, rawDt) * timeScale;
   last = now;
   const steer = input.poll();
   if (G && state === 'play' && steer) G.squad.tx += steer * KEY_STEER_SPEED * dt;
@@ -1042,7 +1096,7 @@ function updateIdle() {
   squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
   let ei = 0;
   for (const e of G.enemies) {
-    if (e.z < sq.z - 130) continue;
+    if (e.z < sq.z - Q.enemyDrawDist) continue;
     setInst(enemyMesh, ei, e.x, 0, e.z, e.s);
     enemyTint(ei, e);
     ei++;
@@ -1065,4 +1119,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && (location.protocol =
 }
 
 // expose for debugging / automated checks
-window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n) };
+window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };

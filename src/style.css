@@ -11,6 +11,8 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #e9dcc4; t
 #progress { flex: 1; height: 12px; border-radius: 8px; background: rgba(27,36,64,.35); overflow: hidden;
   border: 2px solid rgba(255,255,255,.7); }
 #progress-fill { height: 100%; width: 0; background: linear-gradient(90deg, #3d8bff, #6fd0ff); }
+#quality { pointer-events: auto; border: none; background: rgba(27,36,64,.35); border-radius: 10px; height: 34px;
+  padding: 0 8px; color: #fff; font: 900 12px "Arial Black", Arial, sans-serif; white-space: nowrap; }
 #mute { pointer-events: auto; border: none; background: rgba(27,36,64,.35); border-radius: 10px; width: 38px; height: 34px;
   font-size: 18px; }
 

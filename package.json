@@ -39,8 +39,20 @@
     ],
     "win": {
       "target": [
-        "nsis",
-        "portable"
+        {
+          "target": "nsis",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "portable",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ]
     },
     "nsis": {
@@ -48,12 +60,24 @@
       "oneClick": true
     },
     "portable": {
-      "artifactName": "HordeLanes-Portable.${ext}"
+      "artifactName": "HordeLanes-Portable-${arch}.${ext}"
     },
     "linux": {
       "target": [
-        "AppImage",
-        "deb"
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        }
       ],
       "category": "Game",
       "executableName": "horde-lanes",
@@ -62,10 +86,10 @@
       "syncDesktopName": true
     },
     "appImage": {
-      "artifactName": "HordeLanes-x86_64.${ext}"
+      "artifactName": "HordeLanes-${arch}.${ext}"
     },
     "deb": {
-      "artifactName": "HordeLanes_amd64.${ext}"
+      "artifactName": "HordeLanes_${arch}.${ext}"
     }
   },
   "allowScripts": {
