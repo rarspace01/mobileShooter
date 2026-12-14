@@ -9,7 +9,7 @@ function createWindow() {
     fullscreen: !process.env.HORDE_WINDOWED,
     backgroundColor: '#e9dcc4',
     autoHideMenuBar: true,
-    title: 'Horde Lanes',
+    title: 'Swarm Lanes',
     webPreferences: { backgroundThrottling: false, contextIsolation: true, sandbox: true },
   });
   Menu.setApplicationMenu(null);

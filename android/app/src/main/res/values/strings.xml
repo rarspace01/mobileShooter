@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">Horde Lanes</string>
-    <string name="title_activity_main">Horde Lanes</string>
+    <string name="app_name">Swarm Lanes</string>
+    <string name="title_activity_main">Swarm Lanes</string>
     <string name="package_name">com.hordelanes.game</string>
     <string name="custom_url_scheme">com.hordelanes.game</string>
 </resources>

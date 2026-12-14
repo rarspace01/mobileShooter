@@ -12,6 +12,21 @@ export function mulberry32(a) {
 
 export const LANES = [[-6, -2], [-2, 2], [2, 6]];
 
+// New elements are introduced one at a time: on its first level an element always appears in its simplest
+// form, the level after brings variations, then the next one is introduced. (Levels 1-4 each bring a new boss.)
+export const UNLOCKS = [
+  { key: 'saws', level: 3, name: 'SAW BLADES' },
+  { key: 'wall', level: 5, name: 'TROTRO WALLS' },
+  { key: 'turrets', level: 7, name: 'SLINGSHOT TOWERS' },
+  { key: 'barrels', level: 9, name: 'PALM-OIL DRUMS' },
+  { key: 'brutes', level: 11, name: 'COCKROACHES' },
+  { key: 'spikes', level: 13, name: 'SPIKE TRAPS' },
+  { key: 'grow', level: 15, name: 'SHOOT GATES TO GROW THEM' },
+  { key: 'bigGates', level: 17, name: '3-WAY GATES' },
+  { key: 'cycle', level: 19, name: 'SWAPPING GATES' },
+];
+const UNLOCK_AT = Object.fromEntries(UNLOCKS.map((u) => [u.key, u.level]));
+
 export const BOSS_KINDS = ['sasabonsam', 'tank', 'ananse', 'bull'];
 
 // Ghana-themed weapons (same fire rates as before): bullet colour, gun colour / length, projectile shape
@@ -47,17 +62,21 @@ export function buildLevel(level, D = level) {
   };
   let z = -22;
   let weaponTier = 1; // next weapon handed out in this level
+  const has = (k) => level >= UNLOCK_AT[k]; // unlocked
+  const isNew = (k) => level === UNLOCK_AT[k]; // introduced in this level: always shown, simplest form
+  const varied = (k) => level > UNLOCK_AT[k]; // variations (more of it, faster) from the next level on
+  d.newElement = UNLOCKS.find((u) => u.level === level)?.name || null;
 
   // ---- gates: 2 or 3 options across the road ----
   let firstGate = true;
   const goodOps = () => {
     const g = [{ op: '+', v: ri(4, 8) + L * 2 }, { op: 'x', v: 2 }, { op: '+', v: ri(10, 14) + L * 3 }];
-    if (L >= 4 && r() < 0.25) g.push({ op: 'x', v: 3 });
+    if (varied('bigGates') && L >= 4 && r() < 0.25) g.push({ op: 'x', v: 3 });
     return g;
   };
   const badOps = () => [{ op: '-', v: ri(3, 6) + L * 2 }, { op: '÷', v: 2 }, { op: '-', v: ri(8, 14) + L * 3 }];
   const gates = () => {
-    const n = !firstGate && L >= 2 && r() < 0.35 ? 3 : 2;
+    const n = !firstGate && has('bigGates') && (isNew('bigGates') || r() < 0.35) ? 3 : 2;
     const opts = [];
     const good = goodOps(), bad = badOps();
     opts.push(pick(good));
@@ -67,8 +86,8 @@ export function buildLevel(level, D = level) {
     }
     const gate = { z, options: shuffle(opts) };
     // variants: shoot the gate to raise its +/- values, or options that keep swapping places
-    if (!firstGate && L >= 2 && r() < 0.3 && opts.some((o) => o.op === '+' || o.op === '-')) gate.grow = true;
-    else if (!firstGate && L >= 5 && r() < 0.3) gate.cycle = true; // rotating gates only once the player is doing well
+    if (!firstGate && has('grow') && r() < (isNew('grow') ? 0.6 : 0.3) && opts.some((o) => o.op === '+' || o.op === '-')) gate.grow = true;
+    else if (!firstGate && has('cycle') && r() < (isNew('cycle') ? 0.5 : 0.3)) gate.cycle = true;
     d.gates.push(gate);
     firstGate = false;
     z -= 20;
@@ -84,11 +103,11 @@ export function buildLevel(level, D = level) {
     if (shape === 'column') { const c = pick([-3.5, 0, 3.5]); h.x0 = c - 1.6; h.x1 = c + 1.6; h.cols = 5; h.rows = Math.round(rows * 2); }
     if (shape === 'scatter') h.rows = Math.round(rows * 1.4);
     // occasionally a few brutes (very tough, big) lead the horde
-    h.brutes = big && L >= 3 && r() < 0.5 ? ri(1, Math.min(4, 1 + Math.floor(L / 2))) : 0;
+    h.brutes = big && has('brutes') && (isNew('brutes') || r() < 0.5) ? (varied('brutes') ? ri(1, Math.min(4, 1 + Math.floor(L / 2))) : 1) : 0;
     d.hordes.push(h);
     // explosive barrels hidden in bigger hordes: shoot them to blow up the enemies around them
-    if (big && L >= 2) {
-      const n = ri(1, 3);
+    if (big && has('barrels')) {
+      const n = varied('barrels') ? ri(1, 3) : 2;
       for (let i = 0; i < n; i++) d.barrels.push({ x: h.x0 + r() * (h.x1 - h.x0), z: h.z - (0.3 + r() * 0.6) * h.rows * h.spacing });
     }
     z -= h.rows * h.spacing + 18;
@@ -128,7 +147,9 @@ export function buildLevel(level, D = level) {
 
   // ---- full-width wall: three segments with different HP, the cheap one hides nothing ----
   const wall = () => {
-    const hps = shuffle([10 + L * 6, 60 + L * 40, 25 + L * 15]);
+    // first wall ever: softer, and the cheap segment is in the middle where the squad usually walks
+    const hps = isNew('wall') ? [25 + L * 12, 8 + L * 4, 15 + L * 7] : shuffle([10 + L * 6, 60 + L * 40, 25 + L * 15]);
+    if (isNew('wall') && r() < 0.5) hps.reverse();
     const best = hps.indexOf(Math.max(...hps));
     LANES.forEach(([a, b], i) => {
       d.barriers.push({ x0: a, x1: b, z, hp: hps[i] });
@@ -146,16 +167,16 @@ export function buildLevel(level, D = level) {
 
   // ---- saw blades sliding across the road ----
   const saws = () => {
-    const n = L >= 4 && r() < 0.5 ? 2 : 1;
-    for (let k = 0; k < n; k++) d.saws.push({ z: z - k * 6, phase: r() * 6.28, speed: 1.2 + r() * 0.6 + Math.min(0.6, L * 0.05) });
+    const n = varied('saws') && L >= 3 && r() < 0.5 ? 2 : 1;
+    for (let k = 0; k < n; k++) d.saws.push({ z: z - k * 6, phase: r() * 6.28, speed: (isNew('saws') ? 1.0 : 1.2 + r() * 0.6) + Math.min(0.6, L * 0.05) });
     z -= 16 + (n - 1) * 6;
   };
 
   // ---- spike traps popping up in one or two lanes (at least one lane stays safe) ----
   const spikes = () => {
-    const rows = L >= 5 && r() < 0.5 ? 2 : 1;
+    const rows = varied('spikes') && L >= 5 && r() < 0.5 ? 2 : 1;
     for (let k = 0; k < rows; k++) {
-      const covered = shuffle([0, 1, 2]).slice(0, r() < 0.5 ? 1 : 2);
+      const covered = shuffle([0, 1, 2]).slice(0, varied('spikes') && r() < 0.5 ? 2 : 1);
       d.spikes.push({ z: z - k * 8, len: 4, lanes: covered, period: 2.6, phase: r() * 2.6 });
     }
     z -= 14 + (rows - 1) * 8;
@@ -163,7 +184,7 @@ export function buildLevel(level, D = level) {
 
   // ---- enemy turrets that shoot at the squad until destroyed ----
   const turrets = () => {
-    const n = L >= 4 ? 2 : 1;
+    const n = varied('turrets') && L >= 4 ? 2 : 1;
     shuffle([-3.8, 0, 3.8]).slice(0, n).forEach((x, k) => d.turrets.push({ x, z: z - k * 4, hp: 25 + L * 25 }));
     z -= 20 + (n - 1) * 4;
   };
@@ -173,15 +194,19 @@ export function buildLevel(level, D = level) {
   z -= 4;
   horde(false);
   const middle = ['lanes', 'gates', 'weapon', 'horde', 'gates'];
-  if (L >= 2) middle.push(pick(['wall', 'horde', 'weapon']));
+  // longer levels as the difficulty rises
+  if (L >= 2) middle.push(pick(varied('wall') ? ['wall', 'horde', 'weapon'] : ['horde', 'weapon']));
   if (L >= 3) middle.push('lanes', 'gates');
-  if (L >= 5) middle.push(pick(['wall', 'horde']));
-  // new obstacle types unlock over the first levels
-  const extras = ['saws'];
-  if (L >= 2) extras.push('turrets');
-  if (L >= 3) extras.push('spikes');
-  middle.push(pick(extras));
-  if (L >= 2) middle.push(pick(extras));
+  if (L >= 5) middle.push(pick(varied('wall') ? ['wall', 'horde'] : ['horde', 'gates']));
+  // obstacles: a newly introduced one is always there, otherwise random picks from the unlocked ones
+  const extras = ['saws', 'turrets', 'spikes'].filter(has);
+  const fresh = ['saws', 'wall', 'turrets', 'spikes'].find(isNew);
+  if (fresh && !middle.includes(fresh)) middle.push(fresh);
+  const others = extras.filter((k) => k !== fresh);
+  if (others.length) {
+    if (!fresh) middle.push(pick(others));
+    if (level >= 6 && L >= 3) middle.push(pick(others));
+  }
   // shuffle but never two identical sections in a row
   let seq;
   for (let tries = 0; tries < 20; tries++) {

@@ -1156,7 +1156,7 @@ function startGame() {
   newGame(level);
   state = 'play';
   hud.pause.classList.remove('hidden');
-  banner(`LEVEL ${level}\n${THEMES[G.d.theme].title}`);
+  banner(G.d.newElement ? `LEVEL ${level}\nNEW: ${G.d.newElement}` : `LEVEL ${level}\n${THEMES[G.d.theme].title}`);
 }
 
 function win() {

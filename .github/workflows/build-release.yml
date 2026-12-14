@@ -73,12 +73,12 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
           mkdir -p ../out
-          cp app/build/outputs/apk/release/app-release.apk ../out/HordeLanes.apk
+          cp app/build/outputs/apk/release/app-release.apk ../out/SwarmLanes.apk
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HordeLanes-android
-          path: out/HordeLanes.apk
+          name: SwarmLanes-android
+          path: out/SwarmLanes.apk
 
   windows:
     runs-on: windows-latest
@@ -103,10 +103,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HordeLanes-windows
+          name: SwarmLanes-windows
           path: |
-            release/HordeLanes-Setup.exe
-            release/HordeLanes-Portable-*.exe
+            release/SwarmLanes-Setup.exe
+            release/SwarmLanes-Portable-*.exe
 
   linux:
     runs-on: ubuntu-latest
@@ -130,10 +130,10 @@ jobs:
 
       - uses: actions/upload-artifact@v4
         with:
-          name: HordeLanes-linux
+          name: SwarmLanes-linux
           path: |
-            release/HordeLanes-*.AppImage
-            release/HordeLanes_*.deb
+            release/SwarmLanes-*.AppImage
+            release/SwarmLanes_*.deb
 
   # Browser build hosted on GitHub Pages: play on PC, in Edge on Xbox, or on phones without installing.
   web:
@@ -178,7 +178,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: HordeLanes-*
+          pattern: SwarmLanes-*
           path: out
           merge-multiple: true
 
@@ -198,10 +198,10 @@ jobs:
           printf '%s\n' \
             "Automatic build of \`main\` at ${GITHUB_SHA::7} (version $VERSION_NAME). Replaced on every push to main." \
             "" \
-            "- Android: HordeLanes.apk" \
-            "- Windows: HordeLanes-Setup.exe (installer, x64 + ARM64) or HordeLanes-Portable-x64.exe / HordeLanes-Portable-arm64.exe (no install)" \
-            "- Linux x64: HordeLanes-x86_64.AppImage or HordeLanes_amd64.deb" \
-            "- Linux ARM64 (Raspberry Pi 4/5 64-bit, ARM laptops): HordeLanes-arm64.AppImage or HordeLanes_arm64.deb" \
+            "- Android: SwarmLanes.apk" \
+            "- Windows: SwarmLanes-Setup.exe (installer, x64 + ARM64) or SwarmLanes-Portable-x64.exe / SwarmLanes-Portable-arm64.exe (no install)" \
+            "- Linux x64: SwarmLanes-x86_64.AppImage or SwarmLanes_amd64.deb" \
+            "- Linux ARM64 (Raspberry Pi 4/5 64-bit, ARM laptops): SwarmLanes-arm64.AppImage or SwarmLanes_arm64.deb" \
             "" \
             "Slow device? Tap the quality button (AUTO / HIGH / LOW) next to the sound button." > notes.md
           gh release create latest out/* \
