@@ -300,6 +300,7 @@ function newGame(L) {
     bannerFlags: {},
     lengthZ: -d.boss.arenaStop,
     weapon: 0,
+    viewBottomZ: 30,
   };
   applyTheme(THEMES[d.theme]);
   setWeapon(0, true);
@@ -599,10 +600,7 @@ function update(dt) {
 
   // --- gates ---
   for (const g of G.gates) {
-    if (g.used) {
-      g.grp.scale.y = Math.max(0.001, g.grp.scale.y - dt * 4);
-      continue;
-    }
+    if (g.used) continue; // stays in the world and scrolls off screen naturally
     if (sq.z - sq.rz * 0.3 <= g.z) {
       g.used = true;
       const n = g.sides.length;
@@ -615,6 +613,7 @@ function update(dt) {
 
   // --- pickups ---
   for (const p of G.pickups) {
+    if (p.missed) continue; // passed by: keep it in the world until it scrolls off screen
     if (p.taken) {
       p.t += dt;
       p.grp.position.y = p.t * 6;
@@ -626,7 +625,7 @@ function update(dt) {
       p.taken = true;
       setCount(applyOp(p.op, p.v), p.x, p.z);
     } else if (sq.z < p.z - 3) {
-      p.taken = true; p.t = 0.4; p.grp.visible = false; // passed by
+      p.missed = true;
     }
   }
 
@@ -678,7 +677,7 @@ function update(dt) {
         if (state !== 'play') return;
         continue;
       }
-      if (e.z > sq.z + 6) { // slipped past
+      if (e.z > G.viewBottomZ + 1.5) { // walked off the bottom of the screen
         G.enemies[i] = G.enemies[G.enemies.length - 1];
         G.enemies.pop();
         continue;
@@ -999,8 +998,21 @@ function frame(now) {
       camera.position.y += (Math.random() - 0.5) * G.shake * 1.5;
     }
     camera.lookAt(tx, 0, tz);
+    G.viewBottomZ = groundZAtScreenBottom();
   }
   renderer.render(scene, camera);
+}
+
+// z of the ground line along the bottom edge of the screen: things behind it are off screen
+const _ray = new THREE.Raycaster(), _plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0), _hit = new THREE.Vector3();
+function groundZAtScreenBottom() {
+  camera.updateMatrixWorld();
+  let z = -Infinity;
+  for (const x of [-1, 1]) {
+    _ray.setFromCamera({ x, y: -1 }, camera);
+    if (_ray.ray.intersectPlane(_plane, _hit)) z = Math.max(z, _hit.z);
+  }
+  return z === -Infinity ? G.squad.z + 30 : z;
 }
 
 function updateIdle() {
