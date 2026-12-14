@@ -3,8 +3,6 @@
 import * as THREE from 'three';
 import { makeSasabonsam, makeTank, makeAnanse, makeBull } from './models.js';
 
-// share of the squad one boss hit can take at most: standing still against a boss is deadly
-const BOSS_HIT = 0.5;
 
 export const BOSS_NAMES = { sasabonsam: 'SASABONSAM', tank: 'IRON TANK', ananse: 'KWAKU ANANSE', bull: 'RAMPAGE BULL' };
 
@@ -28,8 +26,14 @@ export function createBoss(def, api) {
     barHeight: { sasabonsam: 6.4, tank: 4.2, ananse: 4.4, bull: 4.6 }[kind] * scale,
   };
   const sq = () => api.G.squad;
-  const L = () => api.G.L;
+  const L = () => api.G.D;
   const rage = () => (boss.hp / boss.maxHp < 0.4 ? 1 : 0); // faster / extra attacks when hurt
+  // difficulty pacing: at low difficulty bosses move and attack slower, warn longer and hit softer
+  const k = THREE.MathUtils.clamp((api.G.D - 1) / 5, 0, 1);
+  const pace = 0.6 + 0.4 * k; // speed of movement and attacks
+  const warn = 1 + 0.5 * (1 - k); // how long attacks are marked on the ground
+  const BOSS_HIT = 0.3 + 0.2 * k; // share of the squad one hit can take at most
+  let strafe = 0; // phase of side-to-side movement
 
   // ---------------- SASABONSAM: drops from the trees, shockwave stomps with one safe gap, throws rocks ----------------
   let slam = null, attackT = 1.0, throwNext = false, drop = null;
@@ -50,7 +54,7 @@ export function createBoss(def, api) {
       obj.position.y = drop.y;
       return;
     }
-    if (!slam) boss.x += (s.x - boss.x) * Math.min(1, dt * 1.6);
+    if (!slam) boss.x += (s.x - boss.x) * Math.min(1, dt * 1.6 * pace);
     if (boss.z < holdZ - 0.2) {
       boss.z += Math.min(holdZ - boss.z, def.speed * 2.2 * dt);
       boss.t += dt * 6;
@@ -76,15 +80,15 @@ export function createBoss(def, api) {
     if (attackT > 0) return;
     if (throwNext) {
       // boulder at the squad's current position
-      attackT = rage() ? 1.0 : 1.4;
-      lob(boss.x + 0.9 * scale, 3.2 * scale, boss.z + 0.5, s.x, s.z - 0.3, 1.6, 1.1, 0x7a6a58, 0.45);
+      attackT = (rage() ? 1.0 : 1.4) / pace;
+      lob(boss.x + 0.9 * scale, 3.2 * scale, boss.z + 0.5, s.x, s.z - 0.3, 1.6, 1.1 * warn, 0x7a6a58, 0.45);
       u.armR.rotation.x = -2.6;
     } else {
       // shockwave across the whole road, except one gap away from the squad
-      attackT = rage() ? 1.1 : 1.6;
+      attackT = (rage() ? 1.1 : 1.6) / pace;
       const gaps = [-3.7, 0, 3.7].filter((g) => Math.abs(g - s.x) > 1.5); // a gap is wide enough for a full squad
       const gap = gaps[Math.floor(Math.random() * gaps.length)];
-      const delay = rage() ? 1.15 : 1.4;
+      const delay = (rage() ? 1.15 : 1.4) * warn;
       const z0 = s.z + s.rz + 0.6, z1 = s.z - s.rz - 0.6;
       slam = { t: 0, delay };
       for (const [x0, x1] of [[-6, gap - 2.3], [gap + 2.3, 6]]) {
@@ -107,13 +111,14 @@ export function createBoss(def, api) {
   function tank(dt, time) {
     const s = sq();
     const targetZ = s.z - 17;
-    boss.z += Math.sign(targetZ - boss.z) * Math.min(Math.abs(targetZ - boss.z), def.speed * 1.5 * dt);
-    boss.x = Math.sin(time * 0.55) * 3.2;
+    boss.z += Math.sign(targetZ - boss.z) * Math.min(Math.abs(targetZ - boss.z), def.speed * 1.5 * pace * dt);
+    strafe += dt * 0.55 * pace;
+    boss.x = Math.sin(strafe) * 3.2;
     u.turret.rotation.y = Math.atan2(s.x - boss.x, s.z - boss.z);
     u.barrel.position.z += (0.6 - u.barrel.position.z) * Math.min(1, dt * 6);
     fireT -= dt;
     if (fireT <= 0) {
-      fireT = rage() ? 1.5 : 1.9;
+      fireT = (rage() ? 1.5 : 1.9) / pace;
       // enraged: a second shell to one side, so there is always a gap to dodge into
       const side = s.x > 2 ? -1 : s.x < -2 ? 1 : Math.random() < 0.5 ? -1 : 1;
       const targets = rage() ? [s.x, s.x + side * 3.4] : [s.x];
@@ -124,7 +129,7 @@ export function createBoss(def, api) {
     }
   }
   function shell(tx, tz) {
-    lob(boss.x, 2.3 * scale, boss.z + 2.5 * scale, tx, tz, 1.7, 1.2, 0x2b2b2b, 0.28);
+    lob(boss.x, 2.3 * scale, boss.z + 2.5 * scale, tx, tz, 1.7, 1.2 * warn, 0x2b2b2b, 0.28);
   }
   // a projectile in an arc that lands on a telegraphed zone
   function lob(sx, sy, sz, tx, tz, r, delay, color, size, onHit, zoneColor) {
@@ -153,9 +158,10 @@ export function createBoss(def, api) {
   function ananse(dt, time) {
     const s = sq();
     const targetZ = s.z - 18;
-    boss.z += Math.sign(targetZ - boss.z) * Math.min(Math.abs(targetZ - boss.z), 4 * dt);
+    boss.z += Math.sign(targetZ - boss.z) * Math.min(Math.abs(targetZ - boss.z), 4 * pace * dt);
     const px = boss.x;
-    boss.x = Math.sin(time * 0.7) * 3;
+    strafe += dt * 0.7 * pace;
+    boss.x = Math.sin(strafe) * 3;
     const speed = Math.abs(boss.x - px) / Math.max(dt, 1e-4);
     boss.t += dt * (4 + speed * 3);
     for (const l of u.legs) { // walking legs, alternating
@@ -167,8 +173,8 @@ export function createBoss(def, api) {
     summonT -= dt;
     u.eyeMat.color.setHex(summonT < 0.8 ? 0xffffff : 0xffd23a); // eyes flash before the spiderlings come
     if (summonT <= 0) {
-      summonT = rage() ? 3.2 : 4.5;
-      const n = 8 + Math.min(10, L() * 2);
+      summonT = (rage() ? 3.2 : 4.5) / pace;
+      const n = Math.round(6 + Math.min(12, L() * 2));
       for (let i = 0; i < n; i++) {
         const x = -4.8 + (i % 8) * (9.6 / 7) + (Math.random() - 0.5) * 0.3;
         api.spawnEnemy(x, boss.z + 2.2 + Math.floor(i / 8) * 0.8, 3);
@@ -178,9 +184,9 @@ export function createBoss(def, api) {
     }
     webT -= dt;
     if (webT <= 0) {
-      webT = rage() ? 1.4 : 2.1;
+      webT = (rage() ? 1.4 : 2.1) / pace;
       const tx = THREE.MathUtils.clamp(s.x + (Math.random() - 0.5) * 2, -5, 5), tz = s.z - 0.3;
-      lob(boss.x, 2.0 * scale, boss.z + 1.8 * scale, tx, tz, 1.7, 1.1, 0xf4f4f0, 0.3, (inside) => {
+      lob(boss.x, 2.0 * scale, boss.z + 1.8 * scale, tx, tz, 1.7, 1.1 * warn, 0xf4f4f0, 0.3, (inside) => {
         api.sfx.hit();
         webDecal(tx, tz);
         api.burst(tx, 0.4, tz, 12, 0.95, 0.95, 0.95, 5);
@@ -214,6 +220,7 @@ export function createBoss(def, api) {
   }
 
   // ---------------- RAMPAGE BULL: marks a lane, then charges through it ----------------
+  const chargeSpeed = 28 * (0.7 + 0.3 * k);
   let bullState = 'approach', bullT = 0, chargeX = 0, hitDone = false;
   function bull(dt) {
     const s = sq();
@@ -221,10 +228,10 @@ export function createBoss(def, api) {
     const legs = u.legs;
     const gallop = (speed) => { boss.t += dt * speed; legs.forEach((l, i) => { l.rotation.x = Math.sin(boss.t + (i % 2 ? Math.PI : 0) + (i > 1 ? 0.6 : 0)) * 0.7; }); };
     if (bullState === 'approach') {
-      boss.z += Math.min(homeZ - boss.z, 13 * dt);
+      boss.z += Math.min(homeZ - boss.z, 13 * pace * dt);
       obj.rotation.y = 0;
       gallop(10);
-      if (boss.z >= homeZ - 0.2) { bullState = 'aim'; bullT = rage() ? 0.45 : 0.8; }
+      if (boss.z >= homeZ - 0.2) { bullState = 'aim'; bullT = (rage() ? 0.45 : 0.8) / pace; }
     } else if (bullState === 'aim') {
       boss.z = homeZ;
       boss.x += (s.x - boss.x) * Math.min(1, dt * 2.5);
@@ -235,15 +242,17 @@ export function createBoss(def, api) {
         chargeX = THREE.MathUtils.clamp(boss.x, -4.7, 4.7);
         boss.x = chargeX;
         bullState = 'warn';
-        api.addZone({ x0: chargeX - 1.5, x1: chargeX + 1.5, z0: s.z + s.rz + 1, z1: boss.z + 2, delay: rage() ? 0.75 : 1.0, color: 0xff6a1a });
-        bullT = rage() ? 0.75 : 1.0;
+        const chargeZone = api.addZone({ x0: chargeX - 1.5, x1: chargeX + 1.5, z0: s.z + s.rz + 1, z1: boss.z + 2, delay: 0, color: 0xff6a1a });
+        bullT = (rage() ? 0.75 : 1.0) * warn;
+        // the lane stays marked until the bull has run through the squad
+        chargeZone.delay = bullT + Math.max(0, s.z - s.rz - boss.z - 2 * scale) / chargeSpeed + 0.15;
       }
     } else if (bullState === 'warn') {
       u.head.rotation.x = 0.35; // head down
       bullT -= dt;
       if (bullT <= 0) { bullState = 'charge'; hitDone = false; api.sfx.boom(); }
     } else if (bullState === 'charge') {
-      boss.z += 28 * dt;
+      boss.z += chargeSpeed * dt;
       gallop(30);
       if (!hitDone && boss.z + 2 * scale >= s.z - s.rz) {
         hitDone = true;

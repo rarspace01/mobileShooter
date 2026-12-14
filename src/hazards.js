@@ -175,7 +175,7 @@ export function createHazards(api) {
       if (playing && dz < 30 && dz > 2) {
         t.fireT -= dt;
         if (t.fireT <= 0) {
-          t.fireT = Math.max(0.8, 1.5 - G.L * 0.05);
+          t.fireT = Math.max(0.8, 1.7 - G.D * 0.08);
           const mesh = new THREE.Mesh(new THREE.DodecahedronGeometry(0.22), shotMat);
           mesh.position.set(t.x, 2.2, t.z + 0.4);
           api.group.add(mesh);
@@ -200,7 +200,7 @@ export function createHazards(api) {
       let hit = false;
       if (playing && ex * ex + ez * ez < 1) {
         hit = true;
-        api.killSoldiers(2 + Math.floor(G.L / 3), s.x, s.z);
+        api.killSoldiers(1 + Math.floor(G.D / 3), s.x, s.z);
         api.burst(s.x, 0.8, s.z, 8, 1, 0.45, 0.1, 5);
         api.sfx.hit();
       }
