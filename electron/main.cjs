@@ -15,11 +15,10 @@ function createWindow() {
   Menu.setApplicationMenu(null);
   win.loadFile(path.join(__dirname, '..', 'dist', 'index.html'));
 
-  // F11 toggles fullscreen, Esc leaves it
+  // F11 toggles fullscreen (Esc is left to the game: it opens the pause menu)
   win.webContents.on('before-input-event', (event, input) => {
     if (input.type !== 'keyDown') return;
     if (input.key === 'F11') { win.setFullScreen(!win.isFullScreen()); event.preventDefault(); }
-    else if (input.key === 'Escape' && win.isFullScreen()) { win.setFullScreen(false); event.preventDefault(); }
   });
 }
 

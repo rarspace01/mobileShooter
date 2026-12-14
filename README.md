@@ -8,6 +8,8 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
 ## How to play
 - Drag left/right to steer (or ← → / A D keys, or a controller's left stick / d-pad). Troopers fire automatically.
 - Enter / Space or controller Ⓐ / Start presses the menu buttons; M or controller View toggles sound.
+- ⏸ (top right), Esc / P or controller Start pauses: resume, restart the level, sound, graphics or back to the main menu.
+  The game also pauses by itself when the app goes to the background.
 - Graphics button (top right): **AUTO** starts in high quality and drops to low by itself if the frame rate stays
   below ~35 fps; **HIGH** / **LOW** force a mode. Low renders at reduced resolution, draws fewer troopers, bullets,
   particles and scenery (the real squad size and damage are unchanged).
@@ -44,7 +46,7 @@ npx cap open android # open in Android Studio
 ```
 
 ## Windows / Linux (desktop app)
-The same web build is wrapped with Electron (`electron/main.cjs`). It starts fullscreen; F11 toggles, Esc leaves fullscreen.
+The same web build is wrapped with Electron (`electron/main.cjs`). It starts fullscreen; F11 toggles fullscreen.
 
 ```bash
 npm run desktop       # run locally

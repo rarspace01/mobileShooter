@@ -191,6 +191,7 @@ const hud = {
   start: $('screen-start'), win: $('screen-win'), lose: $('screen-lose'),
   floats: $('floats'), mute: $('mute'), winText: $('win-text'), loseText: $('lose-text'),
   startLevel: $('start-level'), weapon: $('weapon'), quality: $('quality'),
+  pause: $('pause'), pauseScreen: $('screen-pause'), pauseText: $('pause-text'),
 };
 const sfx = new Sfx();
 hud.mute.textContent = sfx.muted ? '🔇' : '🔊';
@@ -639,14 +640,35 @@ const KEY_STEER_SPEED = 12; // road units per second at full stick / key held
 const input = createInput({
   onConfirm: () => {
     sfx.unlock();
-    // press the button of whichever screen is showing
-    for (const id of ['btn-play', 'btn-next', 'btn-retry']) {
-      const btn = $(id);
-      if (btn.offsetParent !== null) { btn.click(); return; }
+    if (state === 'paused') { // press the selected pause-menu button
+      const sel = hud.pauseScreen.querySelector('.btn.sel') || $('btn-resume');
+      sel.click();
+      return;
     }
+    // press the button of whichever screen is showing
+    input_confirm();
   },
-  onMute: () => { hud.mute.textContent = sfx.toggle() ? '🔇' : '🔊'; },
+  onMute: () => toggleSound(),
+  onPause: (fromStart, backOnly) => {
+    if (state === 'play' && !backOnly) pauseGame();
+    else if (state === 'paused') resumeGame();
+    else if (fromStart) input_confirm(); // controller Start still presses PLAY / NEXT / RETRY
+  },
+  onNav: (dir) => {
+    if (state !== 'paused') return;
+    const btns = [...hud.pauseScreen.querySelectorAll('.btn')];
+    let i = btns.indexOf(document.activeElement);
+    i = i < 0 ? 0 : (i + dir + btns.length) % btns.length;
+    btns[i].focus();
+    btns.forEach((b, k) => b.classList.toggle('sel', k === i));
+  },
 });
+function input_confirm() {
+  for (const id of ['btn-play', 'btn-next', 'btn-retry']) {
+    const btn = $(id);
+    if (btn.offsetParent !== null) { btn.click(); return; }
+  }
+}
 
 // ---------------- update ----------------
 const grid = new Map();
@@ -1039,12 +1061,14 @@ function startGame() {
   hide(hud.start); hide(hud.win); hide(hud.lose);
   newGame(level);
   state = 'play';
+  hud.pause.classList.remove('hidden');
   banner(`LEVEL ${level}`);
 }
 
 function win() {
   if (state !== 'play') return;
   state = 'won';
+  hud.pause.classList.add('hidden');
   sfx.win();
   const survivors = G.count;
   level++;
@@ -1058,6 +1082,7 @@ function win() {
 function lose() {
   if (state !== 'play') return;
   state = 'lost';
+  hud.pause.classList.add('hidden');
   G.count = 0;
   G.soldiers.length = 0;
   soldierMeshes.forEach((m) => { m.count = 0; });
@@ -1102,12 +1127,59 @@ function autoQuality(rawDt) {
   }
 }
 
+// ---------------- pause menu ----------------
+function toggleSound() {
+  const muted = sfx.toggle();
+  hud.mute.textContent = muted ? '🔇' : '🔊';
+  syncPauseMenu();
+}
+function syncPauseMenu() {
+  $('btn-sound').textContent = `SOUND: ${sfx.muted ? 'OFF' : 'ON'}`;
+  $('btn-gfx').textContent = `GRAPHICS: ${{ auto: 'AUTO', high: 'HIGH', low: 'LOW' }[qualityMode]}`;
+}
+function pauseGame() {
+  if (state !== 'play') return;
+  state = 'paused';
+  dragging = false;
+  hud.pauseText.textContent = `LEVEL ${G.L} · ${G.count} troopers`;
+  syncPauseMenu();
+  hud.pauseScreen.querySelectorAll('.btn').forEach((b) => b.classList.remove('sel'));
+  if (input.usingGamepad) $('btn-resume').classList.add('sel');
+  hud.banner.classList.remove('show');
+  show(hud.pauseScreen);
+}
+function resumeGame() {
+  if (state !== 'paused') return;
+  hide(hud.pauseScreen);
+  if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+  state = 'play';
+  last = performance.now();
+}
+function toMainMenu() {
+  hide(hud.pauseScreen);
+  state = 'menu';
+  hud.count.classList.add('hidden');
+  hud.pause.classList.add('hidden');
+  hud.startLevel.textContent = `LEVEL ${level}`;
+  newGame(level);
+  show(hud.start);
+}
+hud.pause.addEventListener('click', (e) => { e.stopPropagation(); sfx.unlock(); pauseGame(); });
+$('btn-resume').addEventListener('click', resumeGame);
+$('btn-restart').addEventListener('click', () => { hide(hud.pauseScreen); startGame(); });
+$('btn-sound').addEventListener('click', toggleSound);
+$('btn-gfx').addEventListener('click', () => {
+  setQualityMode(QUALITY_MODES[(QUALITY_MODES.indexOf(qualityMode) + 1) % QUALITY_MODES.length]);
+  syncPauseMenu();
+});
+$('btn-menu').addEventListener('click', toMainMenu);
+
 $('btn-play').addEventListener('click', startGame);
 $('btn-next').addEventListener('click', startGame);
 $('btn-retry').addEventListener('click', startGame);
 hud.mute.addEventListener('click', (e) => {
   e.stopPropagation();
-  hud.mute.textContent = sfx.toggle() ? '🔇' : '🔊';
+  toggleSound();
 });
 hud.quality.addEventListener('click', (e) => {
   e.stopPropagation();
@@ -1121,7 +1193,12 @@ newGame(level); // show the level behind the menu
 let last = performance.now();
 let paused = false;
 let timeScale = 1;
-document.addEventListener('visibilitychange', () => { paused = document.hidden; last = performance.now(); });
+document.addEventListener('visibilitychange', () => {
+  paused = document.hidden;
+  last = performance.now();
+  if (document.hidden) pauseGame(); // back from the background: wait in the pause menu
+});
+window.addEventListener('blur', () => { if (state === 'play' && !input.usingGamepad) pauseGame(); });
 
 function frame(now) {
   requestAnimationFrame(frame);
@@ -1139,10 +1216,10 @@ function frame(now) {
       const sq = G.squad;
       sq.x += (sq.tx - sq.x) * Math.min(1, dt * 3);
       updateIdle();
-    } else {
+    } else if (state !== 'paused') {
       update(dt);
     }
-    updateFloats(dt);
+    if (state !== 'paused') updateFloats(dt);
     // camera
     const sq = G.squad;
     const tx = sq.x * 0.35, tz = sq.z - camLead;
