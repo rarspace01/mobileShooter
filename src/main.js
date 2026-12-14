@@ -4,7 +4,7 @@ import {
   makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, makeBoss,
   makeLabel, roundRect, outlinedText, hazardStripes,
 } from './models.js';
-import { buildLevel, LANES, mulberry32 } from './level.js';
+import { buildLevel, LANES, mulberry32, WEAPONS, THEMES } from './level.js';
 import { Sfx } from './audio.js';
 
 // ---------------- constants ----------------
@@ -15,7 +15,7 @@ const BULLET_SPEED = 42;
 const BULLET_RANGE = 30;
 const MAX_VISIBLE_SOLDIERS = 220;
 const MAX_ENEMIES = 2500;
-const MAX_BULLETS = 500;
+const MAX_BULLETS = 900;
 const MAX_PARTICLES = 900;
 const HP_PER_SOLDIER = 5; // walking into a barrier costs ceil(hp / this) troopers
 const ENEMY_SPEED = 3;
@@ -59,11 +59,16 @@ resize();
 // ---------------- static world (ground, road, ruins) ----------------
 const world = new THREE.Group();
 scene.add(world);
+const worldRefs = {
+  groundMat: new THREE.MeshLambertMaterial({ color: 0xd8c7a3 }),
+  roadMat: new THREE.MeshLambertMaterial({ color: 0xc4c5ca }),
+  ruin: null, ruinShade: [],
+};
 {
-  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 1400), new THREE.MeshLambertMaterial({ color: 0xd8c7a3 }));
+  const ground = new THREE.Mesh(new THREE.PlaneGeometry(400, 1400), worldRefs.groundMat);
   ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.05, -600);
   world.add(ground);
-  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, 1400), new THREE.MeshLambertMaterial({ color: 0xc4c5ca }));
+  const road = new THREE.Mesh(new THREE.PlaneGeometry(ROAD_HALF * 2, 1400), worldRefs.roadMat);
   road.rotation.x = -Math.PI / 2; road.position.set(0, 0, -600);
   world.add(road);
   for (const s of [-1, 1]) {
@@ -86,9 +91,22 @@ scene.add(world);
     m.compose(new THREE.Vector3(x, h / 2 - 0.2, z), q, new THREE.Vector3(w, h, d));
     ruin.setMatrixAt(i, m);
     const g = 0.55 + rnd() * 0.25;
+    worldRefs.ruinShade.push(g / 0.6);
     ruin.setColorAt(i, c.setRGB(g, g, g * 1.04));
   }
   world.add(ruin);
+  worldRefs.ruin = ruin;
+}
+
+function applyTheme(t) {
+  scene.background.setHex(t.sky);
+  scene.fog.color.setHex(t.sky);
+  worldRefs.groundMat.color.setHex(t.ground);
+  worldRefs.roadMat.color.setHex(t.road);
+  const ruin = worldRefs.ruin, c = new THREE.Color();
+  worldRefs.ruinShade.forEach((k, i) => ruin.setColorAt(i, c.setRGB(t.ruin[0] * k, t.ruin[1] * k, t.ruin[2] * k)));
+  ruin.instanceColor.needsUpdate = true;
+  document.documentElement.style.background = '#' + t.sky.toString(16).padStart(6, '0');
 }
 
 // ---------------- instanced actors ----------------
@@ -103,7 +121,8 @@ function makeInstanced(geo, max, mat = litMat) {
   scene.add(mesh);
   return mesh;
 }
-const soldierMesh = makeInstanced(makeSoldierGeometry(), MAX_VISIBLE_SOLDIERS);
+const soldierGeos = WEAPONS.map((w) => makeSoldierGeometry(w));
+const soldierMesh = makeInstanced(soldierGeos[0], MAX_VISIBLE_SOLDIERS);
 const enemyMesh = makeInstanced(makeEnemyGeometry(), MAX_ENEMIES);
 const bulletMesh = makeInstanced(makeBulletGeometry(), MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
 const particleMesh = makeInstanced(new THREE.BoxGeometry(0.16, 0.16, 0.16), MAX_PARTICLES, new THREE.MeshBasicMaterial());
@@ -115,6 +134,11 @@ function setInst(mesh, i, x, y, z, s, rotY = 0, sy = s) {
   a[o + 4] = 0; a[o + 5] = sy; a[o + 6] = 0; a[o + 7] = 0;
   a[o + 8] = sn; a[o + 9] = 0; a[o + 10] = c; a[o + 11] = 0;
   a[o + 12] = x; a[o + 13] = y; a[o + 14] = z; a[o + 15] = 1;
+}
+function enemyTint(i, e) {
+  if (e.kind === 2) setCol(enemyMesh, i, 0.5, 0.42, 0.4);
+  else if (e.kind === 1) setCol(enemyMesh, i, 0.55, 0.5, 0.9);
+  else setCol(enemyMesh, i, 1, 1, 1);
 }
 function setCol(mesh, i, r, g, b) {
   const a = mesh.instanceColor.array, o = i * 3;
@@ -137,7 +161,7 @@ const hud = {
   bossBar: $('boss-bar'), bossFill: $('boss-fill'), bossHp: $('boss-hp'),
   start: $('screen-start'), win: $('screen-win'), lose: $('screen-lose'),
   floats: $('floats'), mute: $('mute'), winText: $('win-text'), loseText: $('lose-text'),
-  startLevel: $('start-level'),
+  startLevel: $('start-level'), weapon: $('weapon'),
 };
 const sfx = new Sfx();
 hud.mute.textContent = sfx.muted ? '🔇' : '🔊';
@@ -179,9 +203,9 @@ const disposables = [];
 const levelGroup = new THREE.Group();
 scene.add(levelGroup);
 
-function gateLabel(g) {
+function gateLabel(g, panelW = 5.7) {
   const positive = g.op === '+' || g.op === 'x';
-  const label = makeLabel(256, 128, (ctx, w, h) => {
+  const label = makeLabel(Math.round((256 * panelW) / 5.7), 128, (ctx, w, h) => {
     ctx.fillStyle = positive ? 'rgba(60,140,255,0.55)' : 'rgba(255,60,60,0.55)';
     roundRect(ctx, 4, 4, w - 8, h - 8, 18); ctx.fill();
     ctx.lineWidth = 6; ctx.strokeStyle = positive ? '#bfe0ff' : '#ffc4c4'; ctx.stroke();
@@ -222,6 +246,21 @@ function barrierLabel() {
   return label;
 }
 
+function weaponLabel(widthUnits, heightUnits) {
+  const H = 256, W = Math.round((H * widthUnits) / heightUnits);
+  const label = makeLabel(W, H, (ctx, w, h, hp, name) => {
+    ctx.fillStyle = '#7a4a12'; ctx.fillRect(0, 0, w, h);
+    ctx.fillStyle = '#e8902a'; ctx.fillRect(10, 10, w - 20, h - 20);
+    ctx.fillStyle = 'rgba(40,20,0,.6)'; roundRect(ctx, 22, 22, w - 44, h - 44, 18); ctx.fill();
+    const fit = (txt, max) => Math.min(max, ((w - 60) / txt.length) * 1.55);
+    outlinedText(ctx, name, w / 2, h * 0.33, fit(name, 78), '#ffe27a', '#3a2000');
+    const hpTxt = String(Math.max(0, Math.ceil(hp)));
+    outlinedText(ctx, hpTxt, w / 2, h * 0.7, fit(hpTxt, 92), '#fff', '#1a1a1a');
+  });
+  disposables.push(label.tex);
+  return label;
+}
+
 // ---------------- game state ----------------
 let G = null;
 let state = 'menu'; // menu | play | won | lost
@@ -241,6 +280,7 @@ function clearLevel() {
 const metalMat = new THREE.MeshLambertMaterial({ color: 0x5a5e66 });
 const postMat = new THREE.MeshLambertMaterial({ color: 0x8a8f99 });
 const wallMat = new THREE.MeshLambertMaterial({ color: 0x9a9ca3 });
+const crateMat = new THREE.MeshLambertMaterial({ color: 0xc9782a });
 
 function newGame(L) {
   clearLevel();
@@ -260,24 +300,31 @@ function newGame(L) {
     endTimer: 0,
     bannerFlags: {},
     lengthZ: -d.boss.arenaStop,
+    weapon: 0,
   };
+  applyTheme(THEMES[d.theme]);
+  setWeapon(0, true);
 
   // gates
   for (const gd of d.gates) {
     const grp = new THREE.Group();
     grp.position.z = gd.z;
     const sides = [];
-    for (const [side, g] of [[-1, gd.left], [1, gd.right]]) {
-      const label = gateLabel(g);
+    const n = gd.options.length, cell = (ROAD_HALF * 2) / n;
+    gd.options.forEach((g, i) => {
+      const pw = cell - 0.3;
+      const label = gateLabel(g, pw);
       const panel = new THREE.Mesh(
-        new THREE.PlaneGeometry(5.7, 2.6),
+        new THREE.PlaneGeometry(pw, 2.6),
         new THREE.MeshBasicMaterial({ map: label.tex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
       );
-      panel.position.set(side * 3, 1.6, 0);
+      panel.position.set(-ROAD_HALF + (i + 0.5) * cell, 1.6, 0);
       grp.add(panel);
       sides.push({ g, panel });
-    }
-    for (const px of [-5.95, 0, 5.95]) {
+    });
+    const posts = [];
+    for (let i = 0; i <= n; i++) posts.push(Math.max(-5.95, Math.min(5.95, -ROAD_HALF + i * cell)));
+    for (const px of posts) {
       const post = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3, 0.22), postMat);
       post.position.set(px, 1.5, 0);
       grp.add(post);
@@ -289,25 +336,47 @@ function newGame(L) {
   // hordes
   for (const h of d.hordes) {
     const rnd = mulberry32(Math.floor(-h.z * 13) + L);
-    for (let r = 0; r < h.rows; r++) {
-      for (let c = 0; c < h.cols; c++) {
-        if (G.enemies.length >= MAX_ENEMIES) break;
-        const tough = rnd() < h.tough;
-        const t = h.cols === 1 ? 0.5 : c / (h.cols - 1);
-        G.enemies.push({
-          x: h.x0 + (h.x1 - h.x0) * t + (rnd() - 0.5) * 0.25 + (r % 2 ? 0.15 : -0.15),
-          z: h.z - r * h.spacing + (rnd() - 0.5) * 0.2,
-          hp: tough ? 4 : 1,
-          tough,
-          s: tough ? 1.45 : 1,
-          xmin: h.x0 - 0.3, xmax: h.x1 + 0.3,
-          zMax: h.lane ? h.lane.zMax - r * 0.42 : Infinity,
-          lane: !!h.lane,
-          ph: rnd() * 6.28,
-          active: false,
-          flash: 0,
-        });
+    const add = (x, z, r, kind) => {
+      if (G.enemies.length >= MAX_ENEMIES) return;
+      const brute = kind === 2, tough = kind === 1;
+      G.enemies.push({
+        x, z,
+        hp: brute ? 25 + L * 10 : tough ? 4 : 1,
+        kind, tough: kind > 0,
+        s: brute ? 2.3 : tough ? 1.45 : 1,
+        cost: brute ? 8 : tough ? 3 : 1,
+        xmin: h.lane ? h.x0 - 0.3 : -ROAD_HALF + 0.3, xmax: h.lane ? h.x1 + 0.3 : ROAD_HALF - 0.3,
+        zMax: h.lane ? h.lane.zMax - r * 0.42 : Infinity,
+        lane: !!h.lane,
+        ph: rnd() * 6.28,
+        speed: brute ? ENEMY_SPEED * 0.7 : ENEMY_SPEED * (0.9 + rnd() * 0.2),
+        active: false,
+        flash: 0,
+      });
+    };
+    const kindOf = () => (rnd() < h.tough ? 1 : 0);
+    if (h.shape === 'scatter') {
+      const n = Math.round(h.rows * h.cols * 0.6);
+      for (let i = 0; i < n; i++) {
+        add(h.x0 + rnd() * (h.x1 - h.x0), h.z - rnd() * h.rows * h.spacing, 0, kindOf());
       }
+    } else {
+      for (let r = 0; r < h.rows; r++) {
+        for (let c = 0; c < h.cols; c++) {
+          const t = h.cols === 1 ? 0.5 : c / (h.cols - 1);
+          if (h.shape === 'split' && t > 0.34 && t < 0.66) continue;
+          if (h.shape === 'wedge' && Math.abs(t - 0.5) > (r + 1) / h.rows * 0.9) continue;
+          add(
+            h.x0 + (h.x1 - h.x0) * t + (rnd() - 0.5) * 0.25 + (r % 2 ? 0.15 : -0.15),
+            h.z - r * h.spacing + (rnd() - 0.5) * 0.2,
+            r, kindOf()
+          );
+        }
+      }
+    }
+    for (let i = 0; i < (h.brutes || 0); i++) {
+      const t = h.brutes === 1 ? 0.5 : i / (h.brutes - 1);
+      add(h.x0 + 0.8 + (h.x1 - h.x0 - 1.6) * t, h.z + 2, 0, 2);
     }
   }
 
@@ -326,13 +395,17 @@ function newGame(L) {
 
   // barriers
   for (const b of d.barriers) {
-    const label = barrierLabel();
-    label.draw(b.hp);
     const w = b.x1 - b.x0 - 0.2;
-    const mats = [metalMat, metalMat, metalMat, metalMat,
-      new THREE.MeshLambertMaterial({ map: label.tex }), metalMat];
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, 1.6, 0.6), mats);
-    mesh.position.set((b.x0 + b.x1) / 2, 0.8, b.z);
+    const isWeapon = b.weapon !== undefined;
+    const label = isWeapon ? weaponLabel(w, 2.2) : barrierLabel();
+    const drawLabel = isWeapon ? (hp) => label.draw(hp, WEAPONS[b.weapon].name) : (hp) => label.draw(hp);
+    drawLabel(b.hp);
+    const side = isWeapon ? crateMat : metalMat;
+    const mats = [side, side, side, side, new THREE.MeshLambertMaterial({ map: label.tex }), side];
+    const h = isWeapon ? 2.2 : 1.6;
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, isWeapon ? 1.2 : 0.6), mats);
+    mesh.position.set((b.x0 + b.x1) / 2, h / 2, b.z);
+    label.redraw = drawLabel;
     levelGroup.add(mesh);
     G.barriers.push({ ...b, maxHp: b.hp, mesh, label, dirty: false, alive: true, shakeT: 0 });
   }
@@ -361,10 +434,10 @@ function newGame(L) {
   }
 
   // boss
-  const boss = makeBoss();
+  const boss = makeBoss({ jacket: d.boss.jacket });
   boss.position.set(0, 0, d.boss.z);
   boss.rotation.y = 0;
-  boss.scale.setScalar(1.15);
+  boss.scale.setScalar(d.boss.scale);
   levelGroup.add(boss);
   G.boss = { obj: boss, hp: d.boss.hp, maxHp: d.boss.hp, z: d.boss.z, x: 0, active: false, dead: false, attackT: 0, flash: 0, walk: 0, deathT: 0 };
 
@@ -528,7 +601,9 @@ function update(dt) {
     }
     if (sq.z - sq.rz * 0.3 <= g.z) {
       g.used = true;
-      const side = sq.x < 0 ? g.sides[0] : g.sides[1];
+      const n = g.sides.length;
+      const idx = THREE.MathUtils.clamp(Math.floor(((sq.x + ROAD_HALF) / (ROAD_HALF * 2)) * n), 0, n - 1);
+      const side = g.sides[idx];
       setCount(applyOp(side.g.op, side.g.v), sq.x, sq.z - 1);
       side.panel.material.opacity = 0.2;
     }
@@ -555,6 +630,12 @@ function update(dt) {
   for (const b of G.barriers) {
     if (!b.alive) continue;
     if (sq.z - sq.rz * 0.5 <= b.z + 0.3 && prevZ - sq.rz * 0.5 > b.z + 0.3 && sq.x > b.x0 && sq.x < b.x1) {
+      if (b.optional) { // weapon crate on the open road: not broken in time = upgrade missed
+        b.alive = false; b.mesh.visible = false;
+        burst((b.x0 + b.x1) / 2, 0.8, b.z, 10, 0.8, 0.5, 0.2, 5);
+        floatText('MISSED', sq.x, 2, sq.z - 1, 'bad');
+        continue;
+      }
       const cost = Math.ceil(b.hp / HP_PER_SOLDIER);
       breakBarrier(b);
       floatText(`-${Math.min(cost, G.count)}`, sq.x, 2, sq.z - 1, 'bad');
@@ -576,7 +657,7 @@ function update(dt) {
     }
     if (e.active) {
       liveNear++;
-      e.z = Math.min(e.z + ENEMY_SPEED * dt, e.zMax);
+      e.z = Math.min(e.z + e.speed * dt, e.zMax);
       if (Math.abs(dz) < 16) {
         const dir = Math.sign(sq.x - e.x);
         e.x += dir * Math.min(Math.abs(sq.x - e.x), 1.4 * dt);
@@ -588,7 +669,7 @@ function update(dt) {
         burst(e.x, 0.5, e.z, 5, 0.9, 0.15, 0.1);
         G.enemies[i] = G.enemies[G.enemies.length - 1];
         G.enemies.pop();
-        killSoldiers(e.tough ? 3 : 1, e.x, e.z);
+        killSoldiers(e.cost, e.x, e.z);
         sfx.hit();
         if (state !== 'play') return;
         continue;
@@ -617,10 +698,10 @@ function update(dt) {
       hud.bossBar.classList.remove('hidden');
     }
     if (boss.active) {
-      const reach = sq.rz + 1.6;
+      const reach = sq.rz + 1.4 * G.d.boss.scale;
       const u = boss.obj.userData;
       if (boss.z < sq.z - reach) {
-        boss.z += 2.2 * dt;
+        boss.z += G.d.boss.speed * dt;
         boss.walk += dt * 5;
         boss.x += (sq.x - boss.x) * Math.min(1, dt * 0.8);
         u.legL.rotation.x = Math.sin(boss.walk) * 0.5;
@@ -666,8 +747,9 @@ function update(dt) {
     const step = 0.075;
     while (G.fireAcc >= step) {
       G.fireAcc -= step;
-      const shooters = Math.min(G.soldiers.length, 14);
-      const dmg = (G.count * DPS_PER_SOLDIER * step) / Math.max(1, shooters);
+      const wpn = WEAPONS[G.weapon];
+      const shooters = Math.min(G.soldiers.length, Math.round(14 * wpn.rate));
+      const dmg = (G.count * DPS_PER_SOLDIER * wpn.rate * step) / Math.max(1, shooters);
       for (let k = 0; k < shooters; k++) {
         if (G.bullets.length >= MAX_BULLETS) break;
         const s = G.soldiers[(Math.random() * G.soldiers.length) | 0];
@@ -679,6 +761,7 @@ function update(dt) {
 
   // --- bullets ---
   let bi = 0;
+  const bc = WEAPONS[G.weapon].bullet;
   for (let i = G.bullets.length - 1; i >= 0; i--) {
     const b = G.bullets[i];
     const z0 = b.z;
@@ -722,7 +805,7 @@ function update(dt) {
     }
     // boss
     if (!dead && boss && boss.active && !boss.dead) {
-      if (Math.abs(b.x - boss.x) < 1.5 && boss.z < z0 + 0.5 && boss.z > b.z - 0.8) {
+      if (Math.abs(b.x - boss.x) < 1.3 * G.d.boss.scale && boss.z < z0 + 0.5 && boss.z > b.z - 0.8) {
         boss.hp -= b.d;
         boss.flash = 0.06;
         dead = true;
@@ -731,10 +814,12 @@ function update(dt) {
       }
     }
     if (dead) { G.bullets[i] = G.bullets[G.bullets.length - 1]; G.bullets.pop(); continue; }
-    setInst(bulletMesh, bi++, b.x, 0.47, b.z, 1);
+    setInst(bulletMesh, bi, b.x, 0.47, b.z, 1);
+    setCol(bulletMesh, bi++, bc[0], bc[1], bc[2]);
   }
   bulletMesh.count = bi;
   bulletMesh.instanceMatrix.needsUpdate = true;
+  bulletMesh.instanceColor.needsUpdate = true;
 
   // remove shot enemies & draw
   let ei = 0;
@@ -748,8 +833,7 @@ function update(dt) {
     const bob = e.active ? Math.abs(Math.sin(time * 10 + e.ph)) * 0.07 : 0;
     setInst(enemyMesh, ei, e.x, bob, e.z, e.s);
     if (e.flash > 0) { e.flash -= dt; setCol(enemyMesh, ei, 3, 3, 3); }
-    else if (e.tough) setCol(enemyMesh, ei, 0.55, 0.5, 0.9);
-    else setCol(enemyMesh, ei, 1, 1, 1);
+    else enemyTint(ei, e);
     ei++;
   }
   enemyMesh.count = ei;
@@ -759,7 +843,7 @@ function update(dt) {
   // barrier labels (throttled) + shake
   for (const br of G.barriers) {
     if (!br.alive) continue;
-    if (br.dirty) { br.label.draw(br.hp); br.dirty = false; }
+    if (br.dirty) { br.label.redraw(br.hp); br.dirty = false; }
     if (br.shakeT > 0) { br.shakeT -= dt; br.mesh.position.x = (br.x0 + br.x1) / 2 + (Math.random() - 0.5) * 0.08; }
   }
 
@@ -794,12 +878,28 @@ function update(dt) {
 
 function breakBarrier(b) {
   b.alive = false;
+  if (b.weapon !== undefined) setWeapon(Math.max(G.weapon, b.weapon), false, (b.x0 + b.x1) / 2, b.z);
   b.hp = 0;
   b.mesh.visible = false;
   const cx = (b.x0 + b.x1) / 2;
   for (let i = 0; i < 4; i++) burst(cx + (i - 1.5), 0.8, b.z, 6, 0.4, 0.42, 0.46, 7);
   burst(cx, 0.8, b.z, 10, 0.96, 0.77, 0.1, 6);
   G.shake = Math.max(G.shake, 0.2);
+}
+
+function setWeapon(w, silent, x, z) {
+  const changed = w !== G.weapon;
+  G.weapon = w;
+  soldierMesh.geometry = soldierGeos[w];
+  const wpn = WEAPONS[w];
+  hud.weapon.textContent = `🔫 ${wpn.name}` + (w > 0 ? ` ×${wpn.rate}` : '');
+  hud.weapon.dataset.tier = String(w);
+  if (!silent && changed) {
+    banner(`${wpn.name}! FIRE RATE ×${wpn.rate}`);
+    floatText(wpn.name, x, 2.5, z, 'good');
+    sfx.gain();
+    hud.weapon.classList.remove('pop'); void hud.weapon.offsetWidth; hud.weapon.classList.add('pop');
+  }
 }
 
 function killBoss() {
@@ -915,7 +1015,7 @@ function updateIdle() {
   for (const e of G.enemies) {
     if (e.z < sq.z - 130) continue;
     setInst(enemyMesh, ei, e.x, 0, e.z, e.s);
-    if (e.tough) setCol(enemyMesh, ei, 0.55, 0.5, 0.9); else setCol(enemyMesh, ei, 1, 1, 1);
+    enemyTint(ei, e);
     ei++;
   }
   enemyMesh.count = ei;

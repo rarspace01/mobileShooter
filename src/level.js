@@ -1,4 +1,6 @@
 // Procedural level layout. All z values are negative (the squad marches towards -Z).
+// Each level is a random sequence of sections drawn from a pool, seeded by the level number,
+// so a level is the same on retry but levels differ from each other.
 export function mulberry32(a) {
   return function () {
     a |= 0; a = (a + 0x6d2b79f5) | 0;
@@ -10,81 +12,149 @@ export function mulberry32(a) {
 
 export const LANES = [[-6, -2], [-2, 2], [2, 6]];
 
+export const WEAPONS = [
+  { name: 'RIFLE', rate: 1.0, bullet: [1.0, 0.82, 0.29], gun: 0x30343c, len: 0.42 },
+  { name: 'SMG', rate: 1.6, bullet: [1.0, 0.55, 0.15], gun: 0x4a3b2a, len: 0.32 },
+  { name: 'MINIGUN', rate: 2.4, bullet: [1.0, 0.3, 0.2], gun: 0x6a6f78, len: 0.55 },
+  { name: 'LASER', rate: 3.3, bullet: [0.3, 0.95, 1.0], gun: 0x1f8fd0, len: 0.5 },
+];
+
+export const THEMES = [
+  { name: 'desert', sky: 0xe9dcc4, ground: 0xd8c7a3, road: 0xc4c5ca, ruin: [0.55, 0.55, 0.57] },
+  { name: 'snow', sky: 0xdfe8f2, ground: 0xf4f7fb, road: 0x9ba4b2, ruin: [0.6, 0.65, 0.72] },
+  { name: 'grass', sky: 0xcfe6f0, ground: 0x8fbf6a, road: 0xb8b6b0, ruin: [0.5, 0.48, 0.45] },
+  { name: 'dusk', sky: 0xf0b98f, ground: 0xc98f66, road: 0xa9a2a6, ruin: [0.45, 0.38, 0.4] },
+];
+
 export function buildLevel(L) {
   const r = mulberry32(L * 7919 + 17);
   const ri = (a, b) => a + Math.floor(r() * (b - a + 1));
-  const d = { start: 3, gates: [], hordes: [], lanes: [], pickups: [], barriers: [], boss: null };
+  const pick = (arr) => arr[Math.floor(r() * arr.length)];
+  const shuffle = (arr) => { for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; } return arr; };
+
+  const d = {
+    start: 2 + L, gates: [], hordes: [], lanes: [], pickups: [], barriers: [], boss: null,
+    theme: L === 1 ? 0 : (L - 1 + ri(0, THEMES.length - 1)) % THEMES.length,
+  };
   let z = -22;
+  let weaponTier = 1; // next weapon handed out in this level
 
+  // ---- gates: 2 or 3 options across the road ----
   let firstGate = true;
-  const gatePair = () => {
-    const good = [
-      { op: '+', v: ri(4, 8) + L * 2 },
-      { op: 'x', v: 2 },
-      { op: '+', v: ri(10, 14) + L * 3 },
-    ];
-    const bad = [{ op: '-', v: ri(3, 6) + L * 2 }, { op: '÷', v: 2 }];
-    const a = good[ri(0, good.length - 1)];
-    let b;
-    do {
-      b = !firstGate && r() < 0.3 + Math.min(0.2, L * 0.03) ? bad[ri(0, bad.length - 1)] : good[ri(0, good.length - 1)];
-    } while (b.op === a.op && b.v === a.v);
-    const flip = r() < 0.5;
-    d.gates.push({ z, left: flip ? a : b, right: flip ? b : a });
+  const goodOps = () => {
+    const g = [{ op: '+', v: ri(4, 8) + L * 2 }, { op: 'x', v: 2 }, { op: '+', v: ri(10, 14) + L * 3 }];
+    if (L >= 4 && r() < 0.25) g.push({ op: 'x', v: 3 });
+    return g;
+  };
+  const badOps = () => [{ op: '-', v: ri(3, 6) + L * 2 }, { op: '÷', v: 2 }, { op: '-', v: ri(8, 14) + L * 3 }];
+  const gates = () => {
+    const n = !firstGate && L >= 2 && r() < 0.35 ? 3 : 2;
+    const opts = [];
+    const good = goodOps(), bad = badOps();
+    opts.push(pick(good));
+    while (opts.length < n) {
+      const o = !firstGate && r() < 0.3 + Math.min(0.2, L * 0.03) ? pick(bad) : pick(good);
+      if (!opts.some((p) => p.op === o.op && p.v === o.v)) opts.push(o);
+    }
+    d.gates.push({ z, options: shuffle(opts) });
     firstGate = false;
+    z -= 20;
   };
 
-  const horde = (cols, rows, x0, x1, tough) => {
-    d.hordes.push({ z, cols, rows, x0, x1, tough, spacing: 0.75 });
-    z -= rows * 0.75;
+  // ---- hordes in different shapes ----
+  const horde = (big) => {
+    const rows = big ? Math.min(4 + L, 24) : Math.min(2 + Math.ceil(L / 2), 8);
+    const tough = big ? Math.min(0.4, 0.06 * L) : Math.min(0.2, 0.03 * L);
+    const shape = L === 1 && !big ? 'block' : pick(['block', 'block', 'wedge', 'split', 'side', 'scatter', 'column']);
+    const h = { z, shape, rows, tough, spacing: 0.75, x0: -5.2, x1: 5.2, cols: big ? 12 : 10 };
+    if (shape === 'side') { const left = r() < 0.5; h.x0 = left ? -5.4 : 0.6; h.x1 = left ? -0.6 : 5.4; h.cols = 6; h.rows = Math.round(rows * 1.6); }
+    if (shape === 'column') { const c = pick([-3.5, 0, 3.5]); h.x0 = c - 1.6; h.x1 = c + 1.6; h.cols = 5; h.rows = Math.round(rows * 2); }
+    if (shape === 'scatter') h.rows = Math.round(rows * 1.4);
+    // occasionally a few brutes (very tough, big) lead the horde
+    h.brutes = big && L >= 3 && r() < 0.5 ? ri(1, Math.min(4, 1 + Math.floor(L / 2))) : 0;
+    d.hordes.push(h);
+    z -= h.rows * h.spacing + 18;
   };
 
+  // ---- lane section: walls split the road, each lane has different content ----
+  const crateReward = () => 20 + L * 10;
   const lanes = () => {
     const z0 = z, len = 46, z1 = z0 - len;
-    const sides = r() < 0.5 ? ['boards', 'horde', 'crates'] : ['crates', 'horde', 'boards'];
-    sides.forEach((kind, i) => {
+    const pool = ['boards', 'crates', 'horde', 'weapon'];
+    // always at least one "safe" lane, the rest random
+    const kinds = shuffle([pick(['boards', 'boards', 'weapon']), ...shuffle(pool.slice()).slice(0, 2)]);
+    kinds.forEach((kind, i) => {
       const [a, b] = LANES[i];
       const cx = (a + b) / 2;
       if (kind === 'boards') {
         const v = L >= 4 ? 2 : 1;
         d.barriers.push({ x0: a, x1: b, z: z0, hp: ri(1, 6) + L * 3 });
-        for (let k = 0; k < 12; k++) d.pickups.push({ x: cx, z: z0 - 5 - k * 3.2, op: '+', v, color: 'blue' });
+        const n = ri(9, 13);
+        for (let k = 0; k < n; k++) d.pickups.push({ x: cx, z: z0 - 5 - k * 3.2, op: '+', v, color: 'blue' });
       } else if (kind === 'crates') {
-        const v = 20 + L * 10;
-        const n = 4;
+        const v = crateReward();
+        const n = ri(3, 5);
         d.barriers.push({ x0: a, x1: b, z: z0, hp: Math.round(v * n * (1.2 + L * 0.15)) });
         for (let k = 0; k < n; k++) d.pickups.push({ x: cx, z: z0 - 8 - k * 5, op: '+', v, color: 'yellow' });
+      } else if (kind === 'weapon') {
+        d.barriers.push({ x0: a, x1: b, z: z0, hp: 40 + L * 35, weapon: Math.min(3, weaponTier++) });
+        for (let k = 0; k < 5; k++) d.pickups.push({ x: cx, z: z0 - 8 - k * 3.2, op: '+', v: 1, color: 'blue' });
       } else {
-        // centre: a packed horde waiting inside the lane, x2 reward at the end
-        d.hordes.push({ z: z0 - 3, cols: 5, rows: 16 + L * 3, x0: a + 0.35, x1: b - 0.35, tough: Math.min(0.3, L * 0.04), spacing: 0.6, lane: { zMax: z0 - 0.4 } });
+        d.hordes.push({ z: z0 - 3, shape: 'block', cols: 5, rows: 16 + L * 3, x0: a + 0.35, x1: b - 0.35, tough: Math.min(0.3, L * 0.04), spacing: 0.6, lane: { zMax: z0 - 0.4 }, brutes: 0 });
         d.pickups.push({ x: cx, z: z1 + 4, op: 'x', v: 2, color: 'green' });
       }
     });
     d.lanes.push({ z0, z1 });
-    z = z1;
+    z = z1 - 16;
   };
 
-  gatePair();
-  z -= 24;
-  horde(10, Math.min(3 + L, 12), -4.5, 4.5, 0);
-  z -= 16;
-  gatePair();
-  z -= 18;
-  lanes();
-  z -= 14;
-  gatePair();
-  z -= 22;
-  horde(12, Math.min(5 + Math.round(L * 1.5), 30), -5.2, 5.2, Math.min(0.4, 0.06 * L));
-  z -= 16;
-  if (L >= 3) {
-    gatePair();
-    z -= 18;
-    lanes();
-    z -= 14;
+  // ---- full-width wall: three segments with different HP, the cheap one hides nothing ----
+  const wall = () => {
+    const hps = shuffle([10 + L * 6, 60 + L * 40, 25 + L * 15]);
+    const best = hps.indexOf(Math.max(...hps));
+    LANES.forEach(([a, b], i) => {
+      d.barriers.push({ x0: a, x1: b, z, hp: hps[i] });
+      if (i === best) d.pickups.push({ x: (a + b) / 2, z: z - 4, op: 'x', v: 2, color: 'green' });
+    });
+    z -= 22;
+  };
+
+  // ---- weapon crate on the open road: shoot it open to upgrade ----
+  const weaponCrate = () => {
+    const x = pick([-3.6, 0, 3.6]);
+    d.barriers.push({ x0: x - 1.5, x1: x + 1.5, z, hp: 30 + L * 30, weapon: Math.min(3, weaponTier++), optional: true });
+    z -= 20;
+  };
+
+  // ---- assemble ----
+  gates();
+  z -= 4;
+  horde(false);
+  const middle = ['lanes', 'gates', 'weapon', 'horde', 'gates'];
+  if (L >= 2) middle.push(pick(['wall', 'horde', 'weapon']));
+  if (L >= 3) middle.push('lanes', 'gates');
+  if (L >= 5) middle.push(pick(['wall', 'horde']));
+  // shuffle but never two identical sections in a row
+  let seq;
+  for (let tries = 0; tries < 20; tries++) {
+    seq = shuffle(middle.slice());
+    if (seq.every((s, i) => i === 0 || s !== seq[i - 1])) break;
   }
-  gatePair();
-  z -= 34;
-  d.boss = { z, hp: 500 + L * 650, arenaStop: z + 24 };
+  for (const s of seq) {
+    if (s === 'gates') gates();
+    else if (s === 'horde') horde(true);
+    else if (s === 'lanes') lanes();
+    else if (s === 'wall') wall();
+    else if (s === 'weapon') weaponCrate();
+  }
+  gates();
+  z -= 14;
+
+  const bossLooks = [0xc8322a, 0x3a6b35, 0x5b3a8a, 0x2f4f7a, 0x8a5a1a];
+  d.boss = {
+    z, hp: Math.round((700 + L * 950) * (0.9 + r() * 0.3)), arenaStop: z + 24,
+    jacket: L === 1 ? bossLooks[0] : pick(bossLooks), scale: 1.05 + r() * 0.35, speed: 1.8 + r() * 1.0,
+  };
   d.end = z - 10;
   return d;
 }

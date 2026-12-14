@@ -56,3 +56,11 @@ html, body { width: 100%; height: 100%; overflow: hidden; background: #e9dcc4; t
   -webkit-text-stroke: 1px #0e4a1e; }
 .btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #17692b; }
 .hidden { display: none !important; }
+
+#weapon { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 52px); left: 12px; padding: 4px 10px;
+  border-radius: 10px; background: rgba(27,36,64,.55); color: #ffe27a; font-size: 15px; font-weight: 900;
+  text-shadow: 0 1px 0 #000; }
+#weapon[data-tier="0"] { color: #fff; }
+#weapon[data-tier="3"] { color: #7ff3ff; }
+#weapon.pop { animation: pop .5s ease-out; }
+@keyframes pop { 0% { transform: scale(1.6); } 100% { transform: scale(1); } }

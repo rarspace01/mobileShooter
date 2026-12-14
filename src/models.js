@@ -21,15 +21,24 @@ function part(geo, hex, x = 0, y = 0, z = 0, rx = 0, ry = 0, rz = 0) {
 
 // ---------- characters (single merged geometry, vertex coloured) ----------
 // Player trooper: faces -Z (forward, away from camera)
-export function makeSoldierGeometry() {
-  const blue = 0x2f6fe0, dark = 0x1d2b4f, skin = 0xf2c49b, gun = 0x30343c;
+export function makeSoldierGeometry(weapon = { gun: 0x30343c, len: 0.42, name: 'RIFLE' }) {
+  const blue = 0x2f6fe0, dark = 0x1d2b4f, skin = 0xf2c49b, gun = weapon.gun;
+  const L = weapon.len;
+  const gunParts = [part(new THREE.BoxGeometry(0.06, 0.07, L), gun, 0.14, 0.47, 0.04 - L / 2)];
+  if (weapon.name === 'MINIGUN') {
+    gunParts.push(part(new THREE.CylinderGeometry(0.07, 0.07, L * 0.8, 8), gun, 0.14, 0.47, 0.0 - L / 2, Math.PI / 2));
+  } else if (weapon.name === 'SMG') {
+    gunParts.push(part(new THREE.BoxGeometry(0.05, 0.14, 0.06), gun, 0.14, 0.38, -0.08));
+  } else if (weapon.name === 'LASER') {
+    gunParts.push(part(new THREE.BoxGeometry(0.1, 0.1, L * 0.6), 0x9ff4ff, 0.14, 0.5, -L / 2));
+  }
   const g = mergeGeometries([
+    ...gunParts,
     part(new THREE.BoxGeometry(0.13, 0.28, 0.14), dark, -0.08, 0.14, 0),
     part(new THREE.BoxGeometry(0.13, 0.28, 0.14), dark, 0.08, 0.14, 0),
     part(new THREE.CapsuleGeometry(0.17, 0.16, 3, 8), blue, 0, 0.46, 0),
     part(new THREE.SphereGeometry(0.14, 10, 8), skin, 0, 0.72, 0),
     part(new THREE.SphereGeometry(0.165, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), blue, 0, 0.75, 0),
-    part(new THREE.BoxGeometry(0.06, 0.07, 0.42), gun, 0.14, 0.47, -0.17),
     part(new THREE.BoxGeometry(0.1, 0.1, 0.1), blue, 0.14, 0.47, -0.02),
   ]);
   return g;
@@ -50,17 +59,19 @@ export function makeEnemyGeometry() {
 }
 
 export function makeBulletGeometry() {
-  return paint(new THREE.BoxGeometry(0.07, 0.07, 0.55), 0xffd24a);
+  return paint(new THREE.BoxGeometry(0.07, 0.07, 0.55), 0xffffff); // tinted per weapon via instance colour
 }
 
 // ---------- Boss: a big brute built from parts so limbs can swing ----------
-export function makeBoss() {
+export function makeBoss(look = {}) {
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const jacket = 0xc8322a, jacketDark = 0x8e1f1a, skin = 0xeab08a, pants = 0x3b3f4a, hair = 0xff8a1e, boot = 0x2a2a2a;
+  const jacket = look.jacket ?? 0xc8322a;
+  const jacketDark = new THREE.Color(jacket).multiplyScalar(0.7).getHex();
+  const skin = 0xeab08a, pants = 0x3b3f4a, hair = 0xff8a1e, boot = 0x2a2a2a;
 
   const mk = (geo, color, x, y, z) => {
     const m = new THREE.Mesh(paint(geo, color), mat);
