@@ -302,7 +302,7 @@ const api = {
   group: levelGroup,
   burst: (...a) => burst(...a),
   killSoldiers: (n, x, z) => killSoldiers(n, x, z),
-  killInArea: (test, x, z) => killInArea(test, x, z),
+  killInArea: (test, x, z, cap) => killInArea(test, x, z, cap),
   floatText: (...a) => floatText(...a),
   banner: (t) => banner(t),
   sfx,
@@ -594,7 +594,7 @@ function killSoldiers(n, x, z) {
 }
 
 // kill the share of the squad standing where test(x, z) is true (troopers weighted by their rank)
-function killInArea(test, x, z) {
+function killInArea(test, x, z, cap = 0.3) {
   if (!G.count || state !== 'play') return 0;
   let inside = 0, total = 0;
   for (const s of G.soldiers) {
@@ -603,8 +603,9 @@ function killInArea(test, x, z) {
     if (test(s.x, s.z)) inside += v;
   }
   if (!inside) return 0;
-  // one hit never takes more than ~30% of the squad, so a big army is punished but not wiped out
-  const n = Math.min(G.count, Math.ceil(G.count * 0.3) + 2, Math.max(1, Math.round((G.count * inside) / total)));
+  // one hit never takes more than a share of the squad (30% for hazards, 50% for boss attacks),
+  // so a big army is punished but not wiped out by a single mistake
+  const n = Math.min(G.count, Math.ceil(G.count * cap) + 2, Math.max(1, Math.round((G.count * inside) / total)));
   floatText(`-${n}`, x, 2, z, 'bad');
   sfx.loss();
   killSoldiers(n, x, z);
@@ -1173,6 +1174,24 @@ $('btn-gfx').addEventListener('click', () => {
   syncPauseMenu();
 });
 $('btn-menu').addEventListener('click', toMainMenu);
+
+// full reset: level, graphics and sound settings. Asks for a second tap first.
+for (const btn of document.querySelectorAll('.reset-btn')) {
+  const label = btn.textContent;
+  let armed = -Infinity;
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (performance.now() - armed < 4000) {
+      localStorage.clear();
+      location.reload();
+      return;
+    }
+    armed = performance.now();
+    btn.textContent = 'TAP AGAIN TO DELETE ALL PROGRESS';
+    btn.classList.add('confirm');
+    setTimeout(() => { btn.textContent = label; btn.classList.remove('confirm'); }, 4000);
+  });
+}
 
 $('btn-play').addEventListener('click', startGame);
 $('btn-next').addEventListener('click', startGame);
