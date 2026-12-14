@@ -8,16 +8,49 @@
     "build": "vite build",
     "preview": "vite preview --host",
     "android:sync": "npm run build && npx cap sync android",
-    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug"
-  },
-  "dependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/core": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
-    "three": "^0.187.0"
+    "android:apk": "npm run android:sync && cd android && ./gradlew assembleDebug",
+    "desktop": "npm run build && electron .",
+    "desktop:win": "npm run build && electron-builder --win --publish never"
   },
   "devDependencies": {
+    "@capacitor/android": "^9.2.0",
     "@capacitor/cli": "^9.2.0",
+    "@capacitor/core": "^9.2.0",
+    "@capacitor/ios": "^9.2.0",
+    "electron": "^45.7.0",
+    "electron-builder": "^26.18.0",
+    "three": "^0.187.0",
     "vite": "^8.4.2"
+  },
+  "description": "Horde Lanes - lane shooter",
+  "author": "Horde Lanes",
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "com.hordelanes.game",
+    "productName": "Horde Lanes",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "artifactName": "HordeLanes-Setup.${ext}",
+      "oneClick": true
+    },
+    "portable": {
+      "artifactName": "HordeLanes-Portable.${ext}"
+    }
+  },
+  "allowScripts": {
+    "electron-winstaller": false
   }
 }
