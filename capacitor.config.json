@@ -1,5 +1,5 @@
 {
-  "appId": "com.hordelanes.game",
+  "appId": "com.swarmlanes.game",
   "appName": "Swarm Lanes",
   "webDir": "dist",
   "android": { "backgroundColor": "#e9dcc4" },

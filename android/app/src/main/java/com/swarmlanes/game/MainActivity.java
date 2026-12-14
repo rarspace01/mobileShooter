@@ -1,4 +1,4 @@
-package com.hordelanes.game;
+package com.swarmlanes.game;
 
 import android.os.Bundle;
 import androidx.activity.EdgeToEdge;

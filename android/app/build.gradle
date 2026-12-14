@@ -8,10 +8,10 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.hordelanes.game"
+    namespace = "com.swarmlanes.game"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.hordelanes.game"
+        applicationId "com.swarmlanes.game"
         minSdkVersion rootProject.ext.minSdkVersion
         versionCode((System.getenv("VERSION_CODE") ?: "1") as int)
         versionName(System.getenv("VERSION_NAME") ?: "0.1.0")

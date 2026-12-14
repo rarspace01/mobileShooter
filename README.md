@@ -107,7 +107,7 @@ For a stable signature (required for updates / Play Store), add these repository
 | `ANDROID_KEY_PASSWORD` | key password |
 
 Create a keystore with:
-`keytool -genkeypair -v -keystore release.keystore -alias hordelanes -keyalg RSA -keysize 2048 -validity 10000`
+`keytool -genkeypair -v -keystore release.keystore -alias swarmlanes -keyalg RSA -keysize 2048 -validity 10000`
 
 ## iOS (later)
 The web code is shared. On a Mac with Xcode:
