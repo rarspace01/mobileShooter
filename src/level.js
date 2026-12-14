@@ -12,20 +12,23 @@ export function mulberry32(a) {
 
 export const LANES = [[-6, -2], [-2, 2], [2, 6]];
 
-export const BOSS_KINDS = ['brute', 'tank', 'totem', 'bull'];
+export const BOSS_KINDS = ['sasabonsam', 'tank', 'ananse', 'bull'];
 
+// Ghana-themed weapons (same fire rates as before): bullet colour, gun colour / length, projectile shape
 export const WEAPONS = [
-  { name: 'RIFLE', rate: 1.0, bullet: [1.0, 0.82, 0.29], gun: 0x30343c, len: 0.42 },
-  { name: 'SMG', rate: 1.6, bullet: [1.0, 0.55, 0.15], gun: 0x4a3b2a, len: 0.32 },
-  { name: 'MINIGUN', rate: 2.4, bullet: [1.0, 0.3, 0.2], gun: 0x6a6f78, len: 0.55 },
-  { name: 'LASER', rate: 3.3, bullet: [0.3, 0.95, 1.0], gun: 0x1f8fd0, len: 0.5 },
+  { name: 'SLINGSHOT', rate: 1.0, bullet: [0.62, 0.6, 0.58], gun: 0x8a5a2a, len: 0.3, shape: 'pebble', icon: '🪨' },
+  { name: 'PURE WATER', rate: 1.6, bullet: [0.75, 0.9, 1.0], gun: 0x2f8fd0, len: 0.34, shape: 'sachet', icon: '💧' },
+  { name: 'COCOA CANNON', rate: 2.4, bullet: [0.95, 0.6, 0.15], gun: 0x6b3f1f, len: 0.55, shape: 'pod', icon: '🍫' },
+  { name: 'KENTE BEAM', rate: 3.3, bullet: [1.0, 0.82, 0.1], gun: 0xf2c418, len: 0.5, shape: 'beam', icon: '✨' },
 ];
 
+// places in Ghana: sky / ground / road colours and which roadside props to use (see ghana.js)
 export const THEMES = [
-  { name: 'desert', sky: 0xe9dcc4, ground: 0xd8c7a3, road: 0xc4c5ca, ruin: [0.55, 0.55, 0.57] },
-  { name: 'snow', sky: 0xdfe8f2, ground: 0xf4f7fb, road: 0x9ba4b2, ruin: [0.6, 0.65, 0.72] },
-  { name: 'grass', sky: 0xcfe6f0, ground: 0x8fbf6a, road: 0xb8b6b0, ruin: [0.5, 0.48, 0.45] },
-  { name: 'dusk', sky: 0xf0b98f, ground: 0xc98f66, road: 0xa9a2a6, ruin: [0.45, 0.38, 0.4] },
+  { name: 'accra', title: 'ACCRA', sky: 0xf3dcb4, ground: 0xb4653a, road: 0x6f6b68 },
+  { name: 'kumasi', title: 'KUMASI MARKET', sky: 0xf2e2c4, ground: 0xa85c34, road: 0x77716c },
+  { name: 'savanna', title: 'NORTHERN SAVANNA', sky: 0xf6dfae, ground: 0xd4ac68, road: 0xb07a4a },
+  { name: 'kakum', title: 'KAKUM FOREST', sky: 0xcfe2d0, ground: 0x41733a, road: 0x9a6a46 },
+  { name: 'coast', title: 'THE COAST', sky: 0xc6e6f2, ground: 0xefd9a8, road: 0x8f8c88 },
 ];
 
 export function buildLevel(L) {
@@ -205,12 +208,12 @@ export function buildLevel(L) {
     kind = order[(L - 1) % 4];
   }
   const looks = {
-    brute: [0xc8322a, 0x3a6b35, 0x5b3a8a, 0x2f4f7a, 0x8a5a1a],
+    sasabonsam: [0x3a2a22, 0x2a2a2e, 0x4a3020],
     tank: [0x5d6b3a, 0x6b6f78, 0x8a6a3a, 0x3d4f6b],
-    totem: [0x7a4a2a, 0x5a5f6a, 0x8a3a3a],
+    ananse: [0x3a2a1e, 0x2a2420, 0x4a321e],
     bull: [0x5a3424, 0x2f2f35, 0x7a5a3a],
   }[kind];
-  const hpMul = { brute: 1, tank: 0.9, totem: 0.85, bull: 0.9 }[kind];
+  const hpMul = { sasabonsam: 1, tank: 0.9, ananse: 0.85, bull: 0.9 }[kind];
   d.boss = {
     kind, z, hp: Math.round((700 + L * 950) * (1 + Math.max(0, L - 2) * 0.1) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
     color: L <= 4 ? looks[0] : pick(looks), scale: 1.05 + r() * 0.3, speed: 1.8 + r() * 1.0,
