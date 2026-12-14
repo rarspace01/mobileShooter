@@ -8,6 +8,9 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
 ## How to play
 - Drag left/right to steer (or ← → / A D keys, or a controller's left stick / d-pad). Troopers fire automatically.
 - Enter / Space or controller Ⓐ / Start presses the menu buttons; M or controller View toggles sound.
+- Graphics button (top right): **AUTO** starts in high quality and drops to low by itself if the frame rate stays
+  below ~35 fps; **HIGH** / **LOW** force a mode. Low renders at reduced resolution, draws fewer troopers, bullets,
+  particles and scenery (the real squad size and damage are unchanged).
 - Blue gates (`+N`, `xN`) grow the squad, red ones (`-N`, `÷N`) shrink it.
 - Lane sections: each lane is closed by a barrier with HP. Walking into a barrier that is still standing
   costs `HP / 5` troopers, so shoot it down first. Yellow crates are big rewards behind tough barriers,
@@ -35,11 +38,12 @@ The same web build is wrapped with Electron (`electron/main.cjs`). It starts ful
 
 ```bash
 npm run desktop       # run locally
-npm run desktop:win   # build release/HordeLanes-Setup.exe + HordeLanes-Portable.exe (on Windows)
-npm run desktop:linux # build release/HordeLanes-x86_64.AppImage + HordeLanes_amd64.deb (on Linux)
+npm run desktop:win   # release/HordeLanes-Setup.exe (x64 + ARM64) + HordeLanes-Portable-{x64,arm64}.exe (on Windows)
+npm run desktop:linux # release/HordeLanes-{x86_64,arm64}.AppImage + HordeLanes_{amd64,arm64}.deb (on Linux)
 ```
 
-Linux: `chmod +x HordeLanes-x86_64.AppImage && ./HordeLanes-x86_64.AppImage`, or `sudo apt install ./HordeLanes_amd64.deb`.
+Linux: `chmod +x HordeLanes-x86_64.AppImage && ./HordeLanes-x86_64.AppImage`, or `sudo apt install ./HordeLanes_amd64.deb`
+(use the `arm64` files on a Raspberry Pi 4/5 with a 64-bit OS or other ARM64 machines).
 
 ## Browser / Xbox / iPhone
 CI deploys the web build to GitHub Pages: https://rarspace01.github.io/mobileShooter/
@@ -58,8 +62,7 @@ to `main`, on pull requests (downloadable as workflow artifacts) and on `v*` tag
 
 - Pushes to `main` replace a single rolling pre-release called **latest**, so the newest build is always at
   `https://github.com/rarspace01/mobileShooter/releases/download/latest/HordeLanes.apk`
-  (and `HordeLanes-Setup.exe` / `HordeLanes-Portable.exe` for Windows, `HordeLanes-x86_64.AppImage` /
-  `HordeLanes_amd64.deb` for Linux).
+  (and the Windows / Linux files for x64 and ARM64, see the release notes).
 - Tags like `v1.0.0` publish a permanent release that the pipeline never deletes.
 
 Signing: without secrets the release APK is signed with a throwaway debug key (fine for sideloading tests).
