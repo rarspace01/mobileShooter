@@ -110,7 +110,7 @@ export function createHazards(api) {
     api.shake(0.3);
     const G = api.G;
     for (const e of G.enemies) {
-      if (e.hp > 0 && (e.x - x) ** 2 + (e.z - z) ** 2 < r * r) { e.hp = 0; api.burst(e.x, 0.5, e.z, 3, 0.9, 0.15, 0.1); }
+      if (e.hp > 0 && (e.x - x) ** 2 + (e.z - z) ** 2 < r * r) { e.hp = 0; api.burst(e.x, 0.6, e.z, 3, 0.25, 0.25, 0.28); }
     }
     if (hurtSquad) api.killInArea((sx, sz) => (sx - x) ** 2 + (sz - z) ** 2 < r * r, x, z);
   }

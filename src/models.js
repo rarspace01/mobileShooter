@@ -66,18 +66,58 @@ export function makeSoldierGeometry(weapon = { gun: 0x30343c, len: 0.42, name: '
   return g;
 }
 
-// Horde grunt: faces +Z (towards the player)
+// Swarm mosquito (striped like an Aedes): faces +Z (towards the player), hovers above the road.
+// Tough ones are drawn bigger and tinted brown (tsetse flies).
 export function makeEnemyGeometry() {
-  const red = 0xd8312b, pants = 0x6b3b22, skin = 0xe9b48a, hair = 0x8a2a10;
-  return mergeGeometries([
-    part(new THREE.BoxGeometry(0.13, 0.28, 0.14), pants, -0.08, 0.14, 0),
-    part(new THREE.BoxGeometry(0.13, 0.28, 0.14), pants, 0.08, 0.14, 0),
-    part(new THREE.CapsuleGeometry(0.18, 0.16, 3, 8), red, 0, 0.46, 0),
-    part(new THREE.CapsuleGeometry(0.06, 0.2, 2, 6), skin, -0.22, 0.5, 0.12, 1.2, 0, 0.2),
-    part(new THREE.CapsuleGeometry(0.06, 0.2, 2, 6), skin, 0.22, 0.5, 0.12, 1.2, 0, -0.2),
-    part(new THREE.SphereGeometry(0.15, 10, 8), skin, 0, 0.74, 0),
-    part(new THREE.SphereGeometry(0.155, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2.6), hair, 0, 0.77, -0.02),
-  ]);
+  const dark = 0x2a2a30, white = 0xe8e8ea, leg = 0x1a1a1e, wing = 0xcfd8e0, eye = 0xb8201a;
+  const parts = [
+    part(new THREE.CapsuleGeometry(0.07, 0.3, 3, 8), dark, 0, 0.62, -0.2, Math.PI / 2 - 0.35), // abdomen
+    part(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 8), white, 0, 0.6, -0.14, Math.PI / 2 - 0.35),
+    part(new THREE.CylinderGeometry(0.07, 0.07, 0.04, 8), white, 0, 0.64, -0.26, Math.PI / 2 - 0.35),
+    part(new THREE.SphereGeometry(0.1, 8, 6), dark, 0, 0.7, 0.05), // thorax
+    part(new THREE.BoxGeometry(0.05, 0.02, 0.1), white, 0, 0.79, 0.05),
+    part(new THREE.SphereGeometry(0.065, 8, 6), dark, 0, 0.72, 0.17), // head
+    part(new THREE.SphereGeometry(0.035, 6, 4), eye, -0.04, 0.74, 0.21),
+    part(new THREE.SphereGeometry(0.035, 6, 4), eye, 0.04, 0.74, 0.21),
+    part(new THREE.CylinderGeometry(0.008, 0.012, 0.28, 4), leg, 0, 0.66, 0.34, Math.PI / 2 + 0.35), // proboscis
+  ];
+  for (const sx of [-1, 1]) { // wings
+    const w = new THREE.SphereGeometry(0.1, 8, 4).scale(0.9, 0.1, 2.4);
+    w.rotateY(sx * 0.55); w.translate(sx * 0.16, 0.78, -0.08);
+    parts.push(paint(w, wing));
+    for (let k = 0; k < 3; k++) { // long dangling legs
+      const l = new THREE.CylinderGeometry(0.008, 0.008, 0.5, 3);
+      l.translate(0, -0.25, 0);
+      l.rotateZ(sx * 0.55); l.rotateX((k - 1) * 0.45);
+      l.translate(sx * 0.05, 0.68, 0.05 - (k - 1) * 0.05);
+      parts.push(paint(l, leg));
+    }
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
+}
+
+// Giant cockroach (the big, tough swarm members); faces +Z
+export function makeCockroachGeometry() {
+  const shell = 0x6b3a1e, shellDark = 0x3e2010, leg = 0x2a160a;
+  const parts = [
+    part(new THREE.SphereGeometry(0.42, 12, 8).scale(0.75, 0.32, 1.25), shell, 0, 0.2, -0.05),
+    part(new THREE.BoxGeometry(0.02, 0.05, 0.9), shellDark, 0, 0.33, -0.05), // wing seam
+    part(new THREE.SphereGeometry(0.2, 10, 6).scale(1.2, 0.5, 0.8), 0x8a5a2a, 0, 0.2, 0.45), // shield
+    part(new THREE.SphereGeometry(0.09, 8, 6), shellDark, 0, 0.17, 0.6),
+  ];
+  for (const sx of [-1, 1]) {
+    const ant = new THREE.CylinderGeometry(0.008, 0.012, 0.7, 4);
+    ant.translate(0, 0.35, 0); ant.rotateX(1.2); ant.rotateZ(sx * -0.4);
+    ant.translate(sx * 0.04, 0.2, 0.62);
+    parts.push(paint(ant, leg));
+    for (let k = 0; k < 3; k++) {
+      const l = new THREE.CylinderGeometry(0.02, 0.015, 0.42, 4);
+      l.translate(0, -0.21, 0); l.rotateZ(sx * 1.0); l.rotateY((k - 1) * -0.5 * sx);
+      l.translate(sx * 0.22, 0.2, 0.3 - k * 0.3);
+      parts.push(paint(l, leg));
+    }
+  }
+  return mergeGeometries(parts.map((g) => (g.index ? g.toNonIndexed() : g)));
 }
 
 // projectiles, tinted per weapon via instance colour

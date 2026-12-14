@@ -18,10 +18,11 @@ Built with **Three.js** (rendering) + **Vite** (bundling) + **Capacitor** (nativ
   (stalls under umbrellas), the **northern savanna** (baobabs, Sudano-Sahelian mud buildings), **Kakum forest**
   (rainforest, canopy walkways) and **the coast** (palms, fishing canoes, the sea).
 - Blue Kente gates (`+N`, `xN`) grow the squad, red ones (`-N`, `÷N`) shrink it.
+- The enemy is a swarm of pests: **mosquitoes**, tougher **tsetse flies** and big **cockroaches**. Swat the swarm!
 - Lane sections: each lane is closed by a barrier with HP (a sign in front of a broken-down trotro or a market
   stall). Walking into a barrier that is still standing costs `HP / 5` troopers, so shoot it down first.
   Bonus boards (with a Sankofa symbol and a carved stool on top) are big rewards behind tough barriers,
-  `+1` boards with a brass gold weight are cheap, the middle lane holds a horde with an `x2` at the end.
+  `+1` boards with a brass gold weight are cheap, the middle lane holds a swarm with an `x2` at the end.
 - Weapons come from cocoa crates (marked with the Dwennimmen symbol): **Slingshot** → **Pure Water**
   (water sachets) ×1.6 → **Cocoa Cannon** ×2.4 → **Kente Beam** ×3.3 fire rate.
 - Some gates have a twist: **SHOOT ▲** gates go up by one for every few hits (a `-N` turns into a `+`),
