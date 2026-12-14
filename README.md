@@ -31,8 +31,11 @@ npx cap open android # open in Android Studio
 
 ### CI / releases
 `.github/workflows/android-release.yml` builds a release APK on every push to `main`, on pull requests
-(downloadable as a workflow artifact) and on `v*` tags. Pushes to `main` publish a pre-release named
-`Build N`; tags like `v1.0.0` publish a proper release with the APK attached.
+(downloadable as a workflow artifact) and on `v*` tags.
+
+- Pushes to `main` replace a single rolling pre-release called **latest**, so the newest build is always at
+  `https://github.com/rarspace01/mobileShooter/releases/download/latest/HordeLanes.apk`.
+- Tags like `v1.0.0` publish a permanent release that the pipeline never deletes.
 
 Signing: without secrets the release APK is signed with a throwaway debug key (fine for sideloading tests).
 For a stable signature (required for updates / Play Store), add these repository secrets:

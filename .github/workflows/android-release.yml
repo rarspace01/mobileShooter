@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# never let two main builds race while swapping the "latest" release
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -73,11 +78,31 @@ jobs:
           name: HordeLanes-apk
           path: out/*.apk
 
-      - name: Publish GitHub release
-        if: github.event_name != 'pull_request'
+      # Pushes to main: replace the single rolling "latest" pre-release, so there is always exactly one
+      # dev build with a stable download link: .../releases/download/latest/HordeLanes.apk
+      - name: Publish rolling "latest" build
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION_NAME: ${{ format('0.1.{0}', github.run_number) }}
+        run: |
+          cp out/*.apk out/HordeLanes.apk
+          # remove the previous rolling build and any old per-build releases from earlier pipeline versions
+          gh release delete latest --yes --cleanup-tag || true
+          for tag in $(gh release list --limit 200 --json tagName --jq '.[].tagName | select(startswith("build-"))'); do
+            gh release delete "$tag" --yes --cleanup-tag || true
+          done
+          gh release create latest out/HordeLanes.apk \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --title "Latest build ($VERSION_NAME)" \
+            --notes "Automatic build of \`main\` at ${GITHUB_SHA::7} (version $VERSION_NAME). Replaced on every push to main."
+
+      # Version tags (v1.0.0, ...): a permanent release, never deleted by this workflow.
+      - name: Publish tagged release
+        if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('build-{0}', github.run_number) }}
-          name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || format('Build {0}', github.run_number) }}
-          prerelease: ${{ !startsWith(github.ref, 'refs/tags/v') }}
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
           files: out/*.apk
