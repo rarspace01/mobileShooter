@@ -19,7 +19,6 @@ const MAX_BULLETS = 900;
 const MAX_PARTICLES = 900;
 const HP_PER_SOLDIER = 5; // walking into a barrier costs ceil(hp / this) troopers
 const ENEMY_SPEED = 3;
-const OPEN_ROAD_MAX_HALF_WIDTH = 2.6;
 
 // ---------------- renderer / scene ----------------
 const app = document.getElementById('app');
@@ -454,26 +453,31 @@ function laneBounds() {
   return [-ROAD_HALF, ROAD_HALF];
 }
 
+// The squad always marches in a packed block that fits inside one lane, so its shape does not
+// change when entering a lane section; a bigger squad grows deeper, not wider.
+const FORMATION_SPACING = 0.34;
+const FORMATION_MAX_COLS = Math.floor((LANES[0][1] - LANES[0][0] - 0.8) / FORMATION_SPACING) + 1; // 10 for 4-wide lanes
+
 function rebuildFormation() {
   const V = Math.min(G.count, MAX_VISIBLE_SOLDIERS);
-  const [a, b] = laneBounds();
-  // In a lane the squad fills the lane; on the open road it is capped narrower than the road so a big
-  // squad can still steer into either outer lane (it grows deeper instead of wider).
-  const maxHalf = G.squad.laneIdx >= 0 ? (b - a) / 2 - 0.3 : OPEN_ROAD_MAX_HALF_WIDTH;
-  const R = 0.27 * Math.sqrt(Math.max(V, 1)) + 0.15;
-  const sx = R > maxHalf ? maxHalf / R : 1;
-  const sz = 1 / sx;
+  const sp = FORMATION_SPACING;
+  const cols = Math.max(1, Math.min(FORMATION_MAX_COLS, Math.round(Math.sqrt(V) * 1.1)));
+  const rows = Math.max(1, Math.ceil(V / cols));
+  const rowSp = sp * 0.9;
   const list = G.soldiers;
   while (list.length < V) list.push({ x: G.squad.x, z: G.squad.z + 1, ox: 0, oz: 0, ph: Math.random() * 6.28 });
   list.length = V;
   for (let i = 0; i < V; i++) {
-    const r = 0.27 * Math.sqrt(i + 0.5);
-    const th = i * 2.39996;
-    list[i].ox = Math.cos(th) * r * sx;
-    list[i].oz = Math.sin(th) * r * sz * 0.85;
+    const r = Math.floor(i / cols);
+    const inRow = r === rows - 1 ? V - r * cols : cols; // last row may be partial: keep it centred
+    const c = i % cols;
+    const s = list[i];
+    const jx = Math.sin(s.ph * 3.1) * 0.05, jz = Math.cos(s.ph * 2.3) * 0.05;
+    s.ox = (c - (inRow - 1) / 2) * sp + (r % 2 ? sp * 0.25 : -sp * 0.25) * (inRow > 1 ? 1 : 0) + jx;
+    s.oz = (r - (rows - 1) / 2) * rowSp + jz; // front row (r = 0) leads
   }
-  G.squad.rx = R * sx + 0.2;
-  G.squad.rz = R * sz * 0.85 + 0.25;
+  G.squad.rx = ((Math.min(cols, V) - 1) / 2) * sp + sp * 0.25 + 0.25;
+  G.squad.rz = ((rows - 1) / 2) * rowSp + 0.3;
 }
 
 function setCount(n, x, z) {
@@ -1030,4 +1034,4 @@ function updateIdle() {
 requestAnimationFrame(frame);
 
 // expose for debugging / automated checks
-window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; } };
+window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n) };
