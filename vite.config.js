@@ -2,6 +2,11 @@ import { defineConfig } from 'vite';
 import { createHash } from 'node:crypto';
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import pkg from './package.json' with { type: 'json' };
+
+// The version shown in game. CI passes VERSION_NAME (0.1.<run number>, or the tag for releases);
+// a local build uses package.json. A new version resets the stored level (see src/main.js).
+const APP_VERSION = (process.env.VERSION_NAME || pkg.version).replace(/^v/, '');
 
 function listFiles(dir, base = dir) {
   return readdirSync(dir).flatMap((f) => {
@@ -55,6 +60,7 @@ self.addEventListener('fetch', (e) => {
 
 export default defineConfig({
   base: './',
+  define: { __APP_VERSION__: JSON.stringify(APP_VERSION) },
   build: { target: 'es2020', chunkSizeWarningLimit: 1500 },
   plugins: [serviceWorker()],
 });

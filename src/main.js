@@ -12,6 +12,16 @@ import { createScenery, trotro, stall, goodsStack } from './ghana.js';
 import { Sfx } from './audio.js';
 import { createInput } from './input.js';
 
+// ---------------- version ----------------
+// Each build has its own version. When it changes, the stored level and skill rating are reset so
+// everyone starts fresh on a new build (sound and graphics settings are kept).
+const APP_VERSION = __APP_VERSION__;
+if (localStorage.getItem('appVersion') !== APP_VERSION) {
+  for (const k of ['level', 'skill']) localStorage.removeItem(k);
+  localStorage.setItem('appVersion', APP_VERSION);
+}
+for (const el of document.querySelectorAll('.app-version')) el.textContent = 'v' + APP_VERSION;
+
 // ---------------- constants ----------------
 const ROAD_HALF = 6;
 const SQUAD_SPEED = 5.5;
