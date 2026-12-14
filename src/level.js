@@ -12,6 +12,8 @@ export function mulberry32(a) {
 
 export const LANES = [[-6, -2], [-2, 2], [2, 6]];
 
+export const BOSS_KINDS = ['brute', 'tank', 'totem', 'bull'];
+
 export const WEAPONS = [
   { name: 'RIFLE', rate: 1.0, bullet: [1.0, 0.82, 0.29], gun: 0x30343c, len: 0.42 },
   { name: 'SMG', rate: 1.6, bullet: [1.0, 0.55, 0.15], gun: 0x4a3b2a, len: 0.32 },
@@ -34,6 +36,7 @@ export function buildLevel(L) {
 
   const d = {
     start: 2 + L, gates: [], hordes: [], lanes: [], pickups: [], barriers: [], boss: null,
+    saws: [], spikes: [], turrets: [], barrels: [],
     theme: L === 1 ? 0 : (L - 1 + ri(0, THEMES.length - 1)) % THEMES.length,
   };
   let z = -22;
@@ -56,7 +59,11 @@ export function buildLevel(L) {
       const o = !firstGate && r() < 0.3 + Math.min(0.2, L * 0.03) ? pick(bad) : pick(good);
       if (!opts.some((p) => p.op === o.op && p.v === o.v)) opts.push(o);
     }
-    d.gates.push({ z, options: shuffle(opts) });
+    const gate = { z, options: shuffle(opts) };
+    // variants: shoot the gate to raise its +/- values, or options that keep swapping places
+    if (!firstGate && L >= 2 && r() < 0.3 && opts.some((o) => o.op === '+' || o.op === '-')) gate.grow = true;
+    else if (!firstGate && L >= 3 && r() < 0.3) gate.cycle = true;
+    d.gates.push(gate);
     firstGate = false;
     z -= 20;
   };
@@ -73,6 +80,11 @@ export function buildLevel(L) {
     // occasionally a few brutes (very tough, big) lead the horde
     h.brutes = big && L >= 3 && r() < 0.5 ? ri(1, Math.min(4, 1 + Math.floor(L / 2))) : 0;
     d.hordes.push(h);
+    // explosive barrels hidden in bigger hordes: shoot them to blow up the enemies around them
+    if (big && L >= 2) {
+      const n = ri(1, 3);
+      for (let i = 0; i < n; i++) d.barrels.push({ x: h.x0 + r() * (h.x1 - h.x0), z: h.z - (0.3 + r() * 0.6) * h.rows * h.spacing });
+    }
     z -= h.rows * h.spacing + 18;
   };
 
@@ -126,6 +138,30 @@ export function buildLevel(L) {
     z -= 20;
   };
 
+  // ---- saw blades sliding across the road ----
+  const saws = () => {
+    const n = L >= 4 && r() < 0.5 ? 2 : 1;
+    for (let k = 0; k < n; k++) d.saws.push({ z: z - k * 6, phase: r() * 6.28, speed: 1.2 + r() * 0.6 + Math.min(0.6, L * 0.05) });
+    z -= 16 + (n - 1) * 6;
+  };
+
+  // ---- spike traps popping up in one or two lanes (at least one lane stays safe) ----
+  const spikes = () => {
+    const rows = L >= 5 && r() < 0.5 ? 2 : 1;
+    for (let k = 0; k < rows; k++) {
+      const covered = shuffle([0, 1, 2]).slice(0, r() < 0.5 ? 1 : 2);
+      d.spikes.push({ z: z - k * 8, len: 4, lanes: covered, period: 2.6, phase: r() * 2.6 });
+    }
+    z -= 14 + (rows - 1) * 8;
+  };
+
+  // ---- enemy turrets that shoot at the squad until destroyed ----
+  const turrets = () => {
+    const n = L >= 4 ? 2 : 1;
+    shuffle([-3.8, 0, 3.8]).slice(0, n).forEach((x, k) => d.turrets.push({ x, z: z - k * 4, hp: 25 + L * 25 }));
+    z -= 20 + (n - 1) * 4;
+  };
+
   // ---- assemble ----
   gates();
   z -= 4;
@@ -134,6 +170,12 @@ export function buildLevel(L) {
   if (L >= 2) middle.push(pick(['wall', 'horde', 'weapon']));
   if (L >= 3) middle.push('lanes', 'gates');
   if (L >= 5) middle.push(pick(['wall', 'horde']));
+  // new obstacle types unlock over the first levels
+  const extras = ['saws'];
+  if (L >= 2) extras.push('turrets');
+  if (L >= 3) extras.push('spikes');
+  middle.push(pick(extras));
+  if (L >= 2) middle.push(pick(extras));
   // shuffle but never two identical sections in a row
   let seq;
   for (let tries = 0; tries < 20; tries++) {
@@ -146,14 +188,32 @@ export function buildLevel(L) {
     else if (s === 'lanes') lanes();
     else if (s === 'wall') wall();
     else if (s === 'weapon') weaponCrate();
+    else if (s === 'saws') saws();
+    else if (s === 'spikes') spikes();
+    else if (s === 'turrets') turrets();
   }
   gates();
   z -= 14;
 
-  const bossLooks = [0xc8322a, 0x3a6b35, 0x5b3a8a, 0x2f4f7a, 0x8a5a1a];
+  // boss: levels 1-4 introduce each type once, afterwards every block of 4 levels has all 4 in random order
+  let kind;
+  if (L <= 4) kind = BOSS_KINDS[L - 1];
+  else {
+    const rc = mulberry32(Math.floor((L - 1) / 4) * 31 + 7);
+    const order = BOSS_KINDS.slice();
+    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(rc() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
+    kind = order[(L - 1) % 4];
+  }
+  const looks = {
+    brute: [0xc8322a, 0x3a6b35, 0x5b3a8a, 0x2f4f7a, 0x8a5a1a],
+    tank: [0x5d6b3a, 0x6b6f78, 0x8a6a3a, 0x3d4f6b],
+    totem: [0x7a4a2a, 0x5a5f6a, 0x8a3a3a],
+    bull: [0x5a3424, 0x2f2f35, 0x7a5a3a],
+  }[kind];
+  const hpMul = { brute: 1, tank: 0.9, totem: 0.85, bull: 0.9 }[kind];
   d.boss = {
-    z, hp: Math.round((700 + L * 950) * (0.9 + r() * 0.3)), arenaStop: z + 24,
-    jacket: L === 1 ? bossLooks[0] : pick(bossLooks), scale: 1.05 + r() * 0.35, speed: 1.8 + r() * 1.0,
+    kind, z, hp: Math.round((700 + L * 950) * hpMul * (0.9 + r() * 0.3)), arenaStop: z + 24,
+    color: L <= 4 ? looks[0] : pick(looks), scale: 1.05 + r() * 0.3, speed: 1.8 + r() * 1.0,
   };
   d.end = z - 10;
   return d;

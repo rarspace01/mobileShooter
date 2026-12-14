@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import './style.css';
 import {
-  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, makeBoss,
+  makeSoldierGeometry, makeEnemyGeometry, makeBulletGeometry, RANKS,
   makeLabel, roundRect, outlinedText, hazardStripes,
 } from './models.js';
 import { buildLevel, LANES, mulberry32, WEAPONS, THEMES } from './level.js';
+import { createHazards } from './hazards.js';
+import { createBoss } from './bosses.js';
 import { Sfx } from './audio.js';
 import { createInput } from './input.js';
 
@@ -137,8 +139,19 @@ function makeInstanced(geo, max, mat = litMat) {
   scene.add(mesh);
   return mesh;
 }
-const soldierGeos = WEAPONS.map((w) => makeSoldierGeometry(w));
-const soldierMesh = makeInstanced(soldierGeos[0], MAX_VISIBLE_SOLDIERS);
+// one mesh per rank (blue / green / yellow / red), each with every weapon's geometry
+const soldierGeos = WEAPONS.map((w) => RANKS.map((rk) => makeSoldierGeometry(w, rk)));
+const soldierMeshes = RANKS.map((rk, r) => makeInstanced(soldierGeos[0][r], MAX_VISIBLE_SOLDIERS));
+const rankIdx = [0, 0, 0, 0];
+function drawSoldiers(bobFn) {
+  rankIdx.fill(0);
+  for (let i = 0; i < G.soldiers.length; i++) {
+    const s = G.soldiers[i];
+    const r = s.rank;
+    setInst(soldierMeshes[r], rankIdx[r]++, s.x, bobFn ? bobFn(s) : 0, s.z, RANKS[r].scale);
+  }
+  soldierMeshes.forEach((m, r) => { m.count = rankIdx[r]; m.instanceMatrix.needsUpdate = true; });
+}
 const enemyMesh = makeInstanced(makeEnemyGeometry(), MAX_ENEMIES);
 const bulletMesh = makeInstanced(makeBulletGeometry(), MAX_BULLETS, new THREE.MeshBasicMaterial({ vertexColors: true }));
 const particleMesh = makeInstanced(new THREE.BoxGeometry(0.16, 0.16, 0.16), MAX_PARTICLES, new THREE.MeshBasicMaterial());
@@ -219,15 +232,17 @@ const disposables = [];
 const levelGroup = new THREE.Group();
 scene.add(levelGroup);
 
-function gateLabel(g, panelW = 5.7) {
-  const positive = g.op === '+' || g.op === 'x';
-  const label = makeLabel(Math.round((256 * panelW) / 5.7), 128, (ctx, w, h) => {
+function gateLabel(g, panelW = 5.7, grow = false) {
+  const label = makeLabel(Math.round((256 * panelW) / 5.7), 128, (ctx, w, h, g, grow) => {
+    const positive = g.op === '+' || g.op === 'x';
     ctx.fillStyle = positive ? 'rgba(60,140,255,0.55)' : 'rgba(255,60,60,0.55)';
     roundRect(ctx, 4, 4, w - 8, h - 8, 18); ctx.fill();
     ctx.lineWidth = 6; ctx.strokeStyle = positive ? '#bfe0ff' : '#ffc4c4'; ctx.stroke();
-    outlinedText(ctx, `${g.op}${g.v}`, w / 2, h / 2 + 4, 78, '#fff', positive ? '#123a86' : '#7a1212');
+    const txt = `${g.op}${g.v}`;
+    outlinedText(ctx, txt, w / 2, h / 2 + (grow ? 12 : 4), Math.min(78, ((w - 30) / txt.length) * 1.7), '#fff', positive ? '#123a86' : '#7a1212');
+    if (grow && (g.op === '+' || g.op === '-')) outlinedText(ctx, 'SHOOT ▲', w / 2, 24, 22, '#ffe27a', '#3a2000');
   });
-  label.draw();
+  label.draw(g, grow);
   disposables.push(label.tex);
   return label;
 }
@@ -279,6 +294,32 @@ function weaponLabel(widthUnits, heightUnits) {
 
 // ---------------- game state ----------------
 let G = null;
+// what hazards.js / bosses.js may use
+const api = {
+  get G() { return G; },
+  get state() { return state; },
+  group: levelGroup,
+  burst: (...a) => burst(...a),
+  killSoldiers: (n, x, z) => killSoldiers(n, x, z),
+  killInArea: (test, x, z) => killInArea(test, x, z),
+  floatText: (...a) => floatText(...a),
+  banner: (t) => banner(t),
+  sfx,
+  shake: (v) => { G.shake = Math.max(G.shake, v); },
+  HP_PER_SOLDIER,
+  spawnEnemy(x, z, kind = 0) {
+    if (G.enemies.length >= MAX_ENEMIES) return;
+    const tough = kind === 1;
+    G.enemies.push({
+      x, z, hp: tough ? 4 : 1, kind, tough, s: tough ? 1.45 : 1, cost: tough ? 3 : 1,
+      xmin: -ROAD_HALF + 0.3, xmax: ROAD_HALF - 0.3, zMax: Infinity, lane: false,
+      ph: Math.random() * 6.28, speed: ENEMY_SPEED * (0.9 + Math.random() * 0.2), active: true, flash: 0,
+    });
+  },
+  anim: (fn) => G.anims.push(fn),
+  addZone: (z) => hazards.addZone(z),
+};
+const hazards = createHazards(api);
 let state = 'menu'; // menu | play | won | lost
 let level = parseInt(localStorage.getItem('level') || '1', 10) || 1;
 
@@ -318,6 +359,7 @@ function newGame(L) {
     lengthZ: -d.boss.arenaStop,
     weapon: 0,
     viewBottomZ: 30,
+    anims: [],
   };
   applyTheme(THEMES[d.theme]);
   setWeapon(0, true);
@@ -328,16 +370,17 @@ function newGame(L) {
     grp.position.z = gd.z;
     const sides = [];
     const n = gd.options.length, cell = (ROAD_HALF * 2) / n;
-    gd.options.forEach((g, i) => {
+    gd.options.forEach((g0, i) => {
+      const g = { ...g0 };
       const pw = cell - 0.3;
-      const label = gateLabel(g, pw);
+      const label = gateLabel(g, pw, gd.grow);
       const panel = new THREE.Mesh(
         new THREE.PlaneGeometry(pw, 2.6),
         new THREE.MeshBasicMaterial({ map: label.tex, transparent: true, depthWrite: false, side: THREE.DoubleSide })
       );
       panel.position.set(-ROAD_HALF + (i + 0.5) * cell, 1.6, 0);
       grp.add(panel);
-      sides.push({ g, panel });
+      sides.push({ g, panel, label, dmg: 0, dirty: false });
     });
     const posts = [];
     for (let i = 0; i <= n; i++) posts.push(Math.max(-5.95, Math.min(5.95, -ROAD_HALF + i * cell)));
@@ -347,7 +390,7 @@ function newGame(L) {
       grp.add(post);
     }
     levelGroup.add(grp);
-    G.gates.push({ z: gd.z, sides, grp, used: false });
+    G.gates.push({ z: gd.z, sides, grp, used: false, grow: !!gd.grow, cycle: !!gd.cycle, cycleT: 1.6, flip: 0 });
   }
 
   // hordes
@@ -450,13 +493,9 @@ function newGame(L) {
     G.pickups.push({ ...p, grp, taken: false, t: 0 });
   }
 
-  // boss
-  const boss = makeBoss({ jacket: d.boss.jacket });
-  boss.position.set(0, 0, d.boss.z);
-  boss.rotation.y = 0;
-  boss.scale.setScalar(d.boss.scale);
-  levelGroup.add(boss);
-  G.boss = { obj: boss, hp: d.boss.hp, maxHp: d.boss.hp, z: d.boss.z, x: 0, active: false, dead: false, attackT: 0, flash: 0, walk: 0, deathT: 0 };
+  // hazards + boss
+  hazards.build(d);
+  G.boss = createBoss(d.boss, api);
 
   hud.level.textContent = `LEVEL ${L}`;
   hud.bossBar.classList.add('hidden');
@@ -476,8 +515,22 @@ function laneBounds() {
 const FORMATION_SPACING = 0.34;
 const FORMATION_MAX_COLS = Math.floor((LANES[0][1] - LANES[0][0] - 0.8) / FORMATION_SPACING) + 1; // 10 for 4-wide lanes
 
+// When the squad is bigger than we can draw, stack troopers: 10 blue -> 1 green, 10 green -> 1 yellow,
+// 10 yellow -> 1 red. Only as much as needed to fit, so small squads stay all blue.
+function rankComposition(count, max) {
+  const c = [count, 0, 0, 0];
+  let excess = count - max;
+  for (let r = 0; r < 3 && excess > 0; r++) {
+    const m = Math.min(Math.floor(c[r] / 10), Math.ceil(excess / 9));
+    c[r] -= m * 10; c[r + 1] += m; excess -= m * 9;
+  }
+  return c;
+}
+
 function rebuildFormation() {
-  const V = Math.min(G.count, Q.visibleSoldiers);
+  const comp = rankComposition(G.count, Q.visibleSoldiers);
+  G.ranks = comp;
+  const V = Math.min(comp[0] + comp[1] + comp[2] + comp[3], Q.visibleSoldiers);
   const sp = FORMATION_SPACING;
   const cols = Math.max(1, Math.min(FORMATION_MAX_COLS, Math.round(Math.sqrt(V) * 1.1)));
   const rows = Math.max(1, Math.ceil(V / cols));
@@ -485,6 +538,12 @@ function rebuildFormation() {
   const list = G.soldiers;
   while (list.length < V) list.push({ x: G.squad.x, z: G.squad.z + 1, ox: 0, oz: 0, ph: Math.random() * 6.28 });
   list.length = V;
+  // highest ranks march in front
+  let r = 3, left = comp[3];
+  for (let i = 0; i < V; i++) {
+    while (left <= 0 && r > 0) { r--; left = comp[r]; }
+    list[i].rank = r; left--;
+  }
   for (let i = 0; i < V; i++) {
     const r = Math.floor(i / cols);
     const inRow = r === rows - 1 ? V - r * cols : cols; // last row may be partial: keep it centred
@@ -531,6 +590,24 @@ function killSoldiers(n, x, z) {
   G.count -= n;
   rebuildFormation();
   if (G.count <= 0) lose();
+}
+
+// kill the share of the squad standing where test(x, z) is true (troopers weighted by their rank)
+function killInArea(test, x, z) {
+  if (!G.count || state !== 'play') return 0;
+  let inside = 0, total = 0;
+  for (const s of G.soldiers) {
+    const v = RANKS[s.rank].value;
+    total += v;
+    if (test(s.x, s.z)) inside += v;
+  }
+  if (!inside) return 0;
+  // one hit never takes more than ~30% of the squad, so a big army is punished but not wiped out
+  const n = Math.min(G.count, Math.ceil(G.count * 0.3) + 2, Math.max(1, Math.round((G.count * inside) / total)));
+  floatText(`-${n}`, x, 2, z, 'bad');
+  sfx.loss();
+  killSoldiers(n, x, z);
+  return n;
 }
 
 // ---------------- particles ----------------
@@ -615,17 +692,31 @@ function update(dt) {
     const s = G.soldiers[i];
     s.x += (sq.x + s.ox - s.x) * follow;
     s.z += (sq.z + s.oz - s.z) * follow;
-    const bob = speed > 0 ? Math.abs(Math.sin(time * 12 + s.ph)) * 0.08 : 0;
-    setInst(soldierMesh, i, s.x, bob, s.z, 1);
   }
-  soldierMesh.count = G.soldiers.length;
-  soldierMesh.instanceMatrix.needsUpdate = true;
+  drawSoldiers(speed > 0 ? (s) => Math.abs(Math.sin(time * 12 + s.ph)) * 0.08 : null);
   squadShadow.position.set(sq.x, 0.02, sq.z);
   squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
 
   // --- gates ---
   for (const g of G.gates) {
     if (g.used) continue; // stays in the world and scrolls off screen naturally
+    for (const sd of g.sides) if (sd.dirty) { sd.dirty = false; sd.label.draw(sd.g, g.grow); }
+    if (g.cycle && sq.z - g.z < 60) {
+      // the options rotate between the panels: flip, swap, flip back
+      g.cycleT -= dt;
+      if (g.cycleT <= 0 && g.flip === 0) g.flip = 0.001;
+      if (g.flip > 0) {
+        const before = g.flip;
+        g.flip += dt / 0.3;
+        if (before < 0.5 && g.flip >= 0.5) {
+          const opts = g.sides.map((sd) => sd.g);
+          opts.unshift(opts.pop());
+          g.sides.forEach((sd, i) => { sd.g = opts[i]; sd.label.draw(sd.g, false); });
+        }
+        if (g.flip >= 1) { g.flip = 0; g.cycleT = 1.6; }
+        for (const sd of g.sides) sd.panel.scale.x = Math.max(0.02, Math.abs(Math.cos(Math.min(1, g.flip) * Math.PI)));
+      }
+    }
     if (sq.z - sq.rz * 0.3 <= g.z) {
       g.used = true;
       const n = g.sides.length;
@@ -633,6 +724,7 @@ function update(dt) {
       const side = g.sides[idx];
       setCount(applyOp(side.g.op, side.g.v), sq.x, sq.z - 1);
       side.panel.material.opacity = 0.2;
+      for (const sd of g.sides) sd.panel.scale.x = 1;
     }
   }
 
@@ -722,52 +814,27 @@ function update(dt) {
     const dz = sq.z - boss.z;
     if (!boss.active && dz < 40) {
       boss.active = true;
-      banner('BOSS FIGHT!');
+      banner(`BOSS: ${boss.name}`);
       hud.bossBar.classList.remove('hidden');
     }
     if (boss.active) {
-      const reach = sq.rz + 1.4 * G.d.boss.scale;
-      const u = boss.obj.userData;
-      if (boss.z < sq.z - reach) {
-        boss.z += G.d.boss.speed * dt;
-        boss.walk += dt * 5;
-        boss.x += (sq.x - boss.x) * Math.min(1, dt * 0.8);
-        u.legL.rotation.x = Math.sin(boss.walk) * 0.5;
-        u.legR.rotation.x = -Math.sin(boss.walk) * 0.5;
-        u.armL.rotation.x = -Math.sin(boss.walk) * 0.4;
-        u.armR.rotation.x = Math.sin(boss.walk) * 0.4;
-        u.body.position.y = Math.abs(Math.sin(boss.walk)) * 0.12;
-      } else {
-        // smash attack
-        const prevT = boss.attackT;
-        boss.attackT += dt;
-        const ph = (boss.attackT % 0.9) / 0.9;
-        u.armL.rotation.x = u.armR.rotation.x = -2.6 + Math.sin(ph * Math.PI) * -0.4 + (ph > 0.6 ? (ph - 0.6) * 8 : 0);
-        u.legL.rotation.x = u.legR.rotation.x = 0;
-        if (Math.floor((prevT - 0.6) / 0.9) !== Math.floor((boss.attackT - 0.6) / 0.9)) {
-          G.shake = 0.35;
-          sfx.boom();
-          burst(boss.x, 0.3, boss.z + 1.8, 16, 0.85, 0.75, 0.55, 6);
-          killSoldiers(3 + G.L, sq.x, sq.z);
-          if (state !== 'play') return;
-        }
-      }
-      boss.obj.position.set(boss.x, 0, boss.z);
+      boss.update(dt, time);
+      if (state !== 'play' && state !== 'won') return;
       const pct = Math.max(0, boss.hp / boss.maxHp);
       hud.bossFill.style.width = `${pct * 100}%`;
       hud.bossHp.textContent = String(Math.ceil(Math.max(0, boss.hp)));
-      const [bx, by] = toScreen(boss.x, 5.6, boss.z);
+      const [bx, by] = toScreen(boss.x, boss.barHeight, boss.z);
       hud.bossBar.style.transform = `translate(${bx}px, ${by}px) translate(-50%, -50%)`;
     }
-    if (boss.flash > 0) {
-      boss.flash -= dt;
-      const f = boss.flash > 0 ? 0.22 : 0; boss.obj.userData.mat.emissive.setRGB(f, f, f);
-    }
+    boss.flash(dt);
   } else if (boss && boss.dead) {
-    boss.deathT += dt;
-    boss.obj.rotation.x = -Math.min(Math.PI / 2, boss.deathT * 3);
-    boss.obj.position.y = -Math.max(0, boss.deathT - 0.6) * 2;
+    boss.deathUpdate(dt);
   }
+
+  // --- hazards + short-lived effects ---
+  hazards.update(dt, time);
+  for (let i = G.anims.length - 1; i >= 0; i--) if (!G.anims[i](dt)) G.anims.splice(i, 1);
+  if (state === 'lost') return;
 
   // --- shooting ---
   if (state === 'play' && G.count > 0) {
@@ -818,6 +885,27 @@ function update(dt) {
         }
       }
     }
+    // turrets / barrels
+    if (!dead && hazards.bulletHit(b.x, z0, b.z, b.d)) dead = true;
+    // growing gates: shooting a +/- panel raises its value
+    if (!dead) {
+      for (const g of G.gates) {
+        if (!g.grow || g.used || !(g.z < z0 && g.z > b.z - 0.3)) continue;
+        const n = g.sides.length;
+        const sd = g.sides[THREE.MathUtils.clamp(Math.floor(((b.x + ROAD_HALF) / (ROAD_HALF * 2)) * n), 0, n - 1)];
+        if (sd.g.op !== '+' && sd.g.op !== '-') break;
+        dead = true;
+        sd.dmg += b.d;
+        const need = Math.max(4 + G.L * 1.5, G.count * 0.4);
+        while (sd.dmg >= need) {
+          sd.dmg -= need;
+          if (sd.g.op === '+') sd.g.v++;
+          else if (--sd.g.v <= 0) { sd.g.op = '+'; sd.g.v = 1; }
+          sd.dirty = true;
+        }
+        break;
+      }
+    }
     // barriers
     if (!dead) {
       for (const br of G.barriers) {
@@ -832,10 +920,10 @@ function update(dt) {
       }
     }
     // boss
-    if (!dead && boss && boss.active && !boss.dead) {
-      if (Math.abs(b.x - boss.x) < 1.3 * G.d.boss.scale && boss.z < z0 + 0.5 && boss.z > b.z - 0.8) {
+    if (!dead && boss && boss.active && !boss.dead && boss.inFront()) {
+      if (Math.abs(b.x - boss.x) < boss.halfWidth && boss.z < z0 + 0.5 && boss.z > b.z - 0.8) {
         boss.hp -= b.d;
-        boss.flash = 0.06;
+        boss.flashT = 0.06;
         dead = true;
         if (Math.random() < 0.25) burst(b.x, 1 + Math.random() * 2.5, boss.z + 0.8, 1, 1, 0.8, 0.3, 2);
         if (boss.hp <= 0) killBoss();
@@ -918,7 +1006,7 @@ function breakBarrier(b) {
 function setWeapon(w, silent, x, z) {
   const changed = w !== G.weapon;
   G.weapon = w;
-  soldierMesh.geometry = soldierGeos[w];
+  soldierMeshes.forEach((m, r) => { m.geometry = soldierGeos[w][r]; });
   const wpn = WEAPONS[w];
   hud.weapon.textContent = `🔫 ${wpn.name}` + (w > 0 ? ` ×${wpn.rate}` : '');
   hud.weapon.dataset.tier = String(w);
@@ -972,7 +1060,7 @@ function lose() {
   state = 'lost';
   G.count = 0;
   G.soldiers.length = 0;
-  soldierMesh.count = 0;
+  soldierMeshes.forEach((m) => { m.count = 0; });
   sfx.lose();
   const pct = Math.round(Math.min(100, (-G.squad.z / G.lengthZ) * 100));
   setTimeout(() => {
@@ -1085,13 +1173,8 @@ function groundZAtScreenBottom() {
 function updateIdle() {
   // draw squad + enemies statically for the menu backdrop
   const sq = G.squad;
-  for (let i = 0; i < G.soldiers.length; i++) {
-    const s = G.soldiers[i];
-    s.x = sq.x + s.ox; s.z = sq.z + s.oz;
-    setInst(soldierMesh, i, s.x, 0, s.z, 1);
-  }
-  soldierMesh.count = G.soldiers.length;
-  soldierMesh.instanceMatrix.needsUpdate = true;
+  for (const s of G.soldiers) { s.x = sq.x + s.ox; s.z = sq.z + s.oz; }
+  drawSoldiers(null);
   squadShadow.position.set(sq.x, 0.02, sq.z);
   squadShadow.scale.set(sq.rx + 0.3, sq.rz + 0.3, 1);
   let ei = 0;
@@ -1119,4 +1202,4 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator && (location.protocol =
 }
 
 // expose for debugging / automated checks
-window.__game = { get G() { return G; }, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };
+window.__game = { get G() { return G; }, hazards, get state() { return state; }, set timeScale(v) { timeScale = v; }, setCount: (n) => setCount(n), get perf() { return { ...perf, qualityMode, lowQ }; } };
