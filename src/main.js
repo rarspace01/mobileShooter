@@ -6,6 +6,7 @@ import {
 } from './models.js';
 import { buildLevel, LANES, mulberry32, WEAPONS, THEMES } from './level.js';
 import { Sfx } from './audio.js';
+import { createInput } from './input.js';
 
 // ---------------- constants ----------------
 const ROAD_HALF = 6;
@@ -35,6 +36,7 @@ scene.fog = new THREE.Fog(SKY, 45, 120);
 const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.5, 220);
 const CAM_DIR = new THREE.Vector3(0, 0.66, 0.75).normalize();
 let camDist = 24;
+let camLead = 9; // how far ahead of the squad the camera looks
 
 scene.add(new THREE.HemisphereLight(0xffffff, 0xb59f7f, 1.6));
 const sun = new THREE.DirectionalLight(0xfff2dd, 1.8);
@@ -49,7 +51,9 @@ function resize() {
   camera.aspect = w / h;
   // keep ~15 units of road width visible regardless of screen shape
   const hTan = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect;
-  camDist = THREE.MathUtils.clamp(7.6 / hTan, 18, 40);
+  // landscape (PC / TV): the width is no constraint, so pull back far enough that the squad stays on screen
+  camDist = THREE.MathUtils.clamp(7.6 / hTan, camera.aspect > 1 ? 27 : 18, 40);
+  camLead = camera.aspect > 1 ? 5 : 9;
   camera.updateProjectionMatrix();
 }
 window.addEventListener('resize', resize);
@@ -540,10 +544,17 @@ window.addEventListener('pointermove', (e) => {
 });
 window.addEventListener('pointerup', () => { dragging = false; });
 window.addEventListener('pointercancel', () => { dragging = false; });
-window.addEventListener('keydown', (e) => {
-  if (!G) return;
-  if (e.key === 'ArrowLeft' || e.key === 'a') G.squad.tx -= 1.5;
-  if (e.key === 'ArrowRight' || e.key === 'd') G.squad.tx += 1.5;
+const KEY_STEER_SPEED = 12; // road units per second at full stick / key held
+const input = createInput({
+  onConfirm: () => {
+    sfx.unlock();
+    // press the button of whichever screen is showing
+    for (const id of ['btn-play', 'btn-next', 'btn-retry']) {
+      const btn = $(id);
+      if (btn.offsetParent !== null) { btn.click(); return; }
+    }
+  },
+  onMute: () => { hud.mute.textContent = sfx.toggle() ? '🔇' : '🔊'; },
 });
 
 // ---------------- update ----------------
@@ -977,6 +988,8 @@ function frame(now) {
   if (paused) return;
   const dt = Math.min(0.05, (now - last) / 1000) * timeScale;
   last = now;
+  const steer = input.poll();
+  if (G && state === 'play' && steer) G.squad.tx += steer * KEY_STEER_SPEED * dt;
   if (G) {
     if (state === 'menu') {
       // idle: just animate the scene lightly
@@ -990,7 +1003,7 @@ function frame(now) {
     updateFloats(dt);
     // camera
     const sq = G.squad;
-    const tx = sq.x * 0.35, tz = sq.z - 9;
+    const tx = sq.x * 0.35, tz = sq.z - camLead;
     camera.position.set(tx + CAM_DIR.x * camDist, CAM_DIR.y * camDist, tz + CAM_DIR.z * camDist);
     if (G.shake > 0) {
       G.shake -= dt;
