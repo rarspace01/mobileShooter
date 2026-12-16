@@ -1,0 +1,28 @@
+# Weekly dependency updates. Every Dependabot PR runs the normal build workflow
+# (web, Android, Windows, Linux) before it can be merged.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    groups:
+      # Capacitor packages must stay on the same version
+      capacitor:
+        patterns: ['@capacitor/*']
+      electron:
+        patterns: ['electron', 'electron-builder']
+      # everything else: one PR for all minor and patch updates
+      minor-and-patch:
+        update-types: ['minor', 'patch']
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    groups:
+      actions:
+        patterns: ['*']
