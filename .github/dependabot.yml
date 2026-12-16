@@ -1,12 +1,11 @@
-# Weekly dependency updates. Every Dependabot PR runs the normal build workflow
+# Daily dependency updates. Every Dependabot PR runs the normal build workflow
 # (web, Android, Windows, Linux) before it can be merged.
 version: 2
 updates:
   - package-ecosystem: npm
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     open-pull-requests-limit: 5
     groups:
       # Capacitor packages must stay on the same version
@@ -21,8 +20,7 @@ updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     groups:
       actions:
         patterns: ['*']
