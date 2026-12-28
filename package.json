@@ -14,14 +14,14 @@
     "desktop:linux": "npm run build && electron-builder --linux --publish never"
   },
   "devDependencies": {
-    "@capacitor/android": "^9.2.0",
-    "@capacitor/cli": "^9.2.0",
-    "@capacitor/core": "^9.2.0",
-    "@capacitor/ios": "^9.2.0",
+    "@capacitor/android": "^9.2.1",
+    "@capacitor/cli": "^9.2.1",
+    "@capacitor/core": "^9.2.1",
+    "@capacitor/ios": "^9.2.1",
     "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "three": "^0.188.0",
-    "vite": "^8.4.5"
+    "vite": "^8.4.6"
   },
   "description": "Swarm Lanes - lane shooter",
   "author": "Swarm Lanes",
